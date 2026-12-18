@@ -2,8 +2,8 @@
 
 [English](README.md) | **Polski**
 
-Menedżer plików dla Linuksa, który otwiera dokumenty PDF i rysunki CAD (DXF,
-DWG) **w sobie, w nowej karcie obok folderu** — tak jak
+Menedżer plików dla Linuksa, który otwiera dokumenty PDF, rysunki CAD (DXF,
+DWG), pliki tekstowe i arkusze **w sobie, w nowej karcie obok folderu** — tak jak
 [ARMA Files](https://github.com/arma-technology/arma-files) na Androidzie.
 To [KDE Dolphin](https://apps.kde.org/dolphin/) z przeglądarką PDF i CAD z ARMA
 Files przeniesioną do C++/Qt: ten sam pomiar z przyciąganiem, to samo
@@ -14,14 +14,14 @@ rozpoznawanie skali, te same komentarze.
 ## Możliwości
 
 **Pliki w kartach**
-- dwuklik (albo Enter) otwiera PDF, rysunek DXF/DWG albo obraz w nowej karcie
-  tuż za folderem; *Wstecz* albo zamknięcie karty wraca do folderu
-- panel boczny pokazuje miniatury stron, warstwy albo komentarze, gdy otwarty
-  jest plik, a przy folderach znów *Miejsca*
+- dwuklik (albo Enter) otwiera PDF, rysunek DXF/DWG, obraz, plik tekstowy albo
+  arkusz w nowej karcie tuż za folderem; *Wstecz* albo zamknięcie karty wraca do folderu
+- panel boczny pokazuje miniatury stron, warstwy, komentarze albo spis treści
+  tekstu, gdy otwarty jest plik, a przy folderach znów *Miejsca*
 - *Shift*+dwuklik i *Otwórz za pomocą* otwierają zwykły program; *Otwórz
   w karcie* jest w menu kontekstowym każdego pliku, który przeglądarka pokaże
-- *Ustawienia → Pliki w kartach*: PDF, obrazy i rysunki CAD osobno — w karcie
-  albo w programie
+- *Ustawienia → Pliki w kartach*: PDF, obrazy, rysunki CAD, pliki tekstowe
+  i arkusze osobno — w karcie albo w programie
 - karty z plikami wracają po ponownym uruchomieniu; działania na ukrytym
   folderze (zaznacz wszystko, usuń, zmień nazwę…) są wyłączone w karcie z plikiem
 
@@ -41,6 +41,21 @@ rozpoznawanie skali, te same komentarze.
 - bloki, wymiary, kreskowania ze wzorem, rodzaje i grubości linii, teksty,
   MTEXT, odnośniki; warstwy z filtrem; tło jasne, ciemne i czarno-białe
 - *Edytuj* otwiera rysunek w ARMA CAD, jeśli jest zainstalowany
+
+**Pliki tekstowe i techniczne**
+- Markdown sformatowany (źródło jednym kliknięciem), kod, konfiguracja i dane
+  (JSON, YAML, XML, INI, TOML, logi, diffy…) z numerami wierszy i kolorami;
+  kodowanie rozpoznawane — pliki z polskiego Windowsa (CP1250) czytają się
+  poprawnie
+- spis w panelu bocznym: nagłówki Markdown, klasy i funkcje
+- wyszukiwanie z zaznaczeniem wszystkich wystąpień; zawijanie wierszy
+
+**Arkusze i tabele**
+- XLSX z zakładkami arkuszy, scalonymi komórkami, pogrubieniem, szerokościami
+  kolumn i formatami liczb (daty, procenty, waluty); ukryte arkusze zostają
+  ukryte
+- CSV i TSV z rozpoznawanym separatorem (także `;` z polskiego Excela)
+- zaznaczona komórka pokazuje pełną treść; wyszukiwanie we wszystkich arkuszach
 
 **Pomiar** (PDF i CAD)
 - przyciąganie do końców, przecięć, środków, środków okręgów i prostopadłych
@@ -73,7 +88,8 @@ więc warto trzymać je w tej samej wersji (podstawa jest podana niżej).
 ## Związek z Dolphinem
 
 Gałąź `main` to Dolphin **25.12.3** ze zmianami ARMA Files Desktop. Prawie cały
-nowy kod jest w `src/sheet/` (przeglądarka), reszta to drobne punkty zaczepienia
+nowy kod jest w `src/sheet/` (PDF i CAD) i `src/textview/` (tekst i tabele),
+reszta to drobne punkty zaczepienia
 w kodzie kart i okna. Tłumaczenia tego projektu są w `po-arma/` i przy budowaniu
 łączą się z tłumaczeniami Dolphina, więc `po/` zostaje takie, jak wydaje je KDE.
 Przejście na nowszego Dolphina to nałożenie zmian na nowe wydanie; Dolphin 26.04

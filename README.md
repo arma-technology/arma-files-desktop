@@ -2,8 +2,9 @@
 
 **English** | [Polski](README.pl.md)
 
-A file manager for Linux that opens PDF documents and CAD drawings (DXF, DWG)
-**inside itself, in a new tab next to the folder** — the way
+A file manager for Linux that opens PDF documents, CAD drawings (DXF, DWG),
+text files and spreadsheets **inside itself, in a new tab next to the
+folder** — the way
 [ARMA Files](https://github.com/arma-technology/arma-files) does it on Android.
 It is [KDE Dolphin](https://apps.kde.org/dolphin/) with the PDF and CAD viewer
 of ARMA Files ported to C++/Qt: the same measuring with snapping, the same
@@ -14,14 +15,15 @@ scale detection, the same comments.
 ## Features
 
 **Files in tabs**
-- double click (or Enter) opens a PDF, a DXF/DWG drawing or an image in a new
-  tab right after the folder; *Back* or closing the tab returns to the folder
-- the side panel shows page pictures, layers or comments while a file is open,
+- double click (or Enter) opens a PDF, a DXF/DWG drawing, an image, a text
+  file or a spreadsheet in a new tab right after the folder; *Back* or closing the tab returns to the folder
+- the side panel shows page pictures, layers, comments or the outline of a
+  text while a file is open,
   and *Places* again for folders
 - *Shift*+double click and *Open With* still open the usual application;
   *Open in Tab* is in the context menu of every file the viewer can show
-- *Settings → Files in Tabs*: PDF, images and CAD drawings each open in a tab
-  or in their application
+- *Settings → Files in Tabs*: PDF, images, CAD drawings, text files and
+  spreadsheets each open in a tab or in their application
 - file tabs are kept with the session; actions working on the hidden folder
   (select all, delete, rename…) are switched off while a file tab is active
 
@@ -42,6 +44,20 @@ PdfRenderer)
   MTEXT, multileaders; layers with filter; light, dark and black-and-white
   background
 - *Edit* opens the drawing in ARMA CAD, if it is installed
+
+**Text and technical files**
+- Markdown shown formatted (the source one click away), code, configuration
+  and data (JSON, YAML, XML, INI, TOML, logs, diffs…) with line numbers and
+  colours; the encoding is recognised — files from Polish Windows (CP1250)
+  read correctly
+- an outline in the side panel: Markdown headings, classes and functions
+- search with all matches marked; line wrapping
+
+**Spreadsheets and tables**
+- XLSX with sheet tabs, merged cells, bold, column widths and number formats
+  (dates, percents, currencies); hidden sheets stay hidden
+- CSV and TSV with the delimiter guessed (`;` from Polish Excel too)
+- the selected cell shows its full content; search across all sheets
 
 **Measuring** (PDF and CAD)
 - snapping to ends, intersections, midpoints, centres and perpendiculars
@@ -75,7 +91,8 @@ named below).
 ## Relation to Dolphin
 
 The branch `main` is Dolphin **25.12.3** with the changes of ARMA Files Desktop
-on top. Almost all new code is in `src/sheet/` (the viewer), the rest are small
+on top. Almost all new code is in `src/sheet/` (PDF and CAD) and
+`src/textview/` (text and tables), the rest are small
 hooks in the tab and window code. Translations added by this project are in
 `po-arma/` and are merged into Dolphin's at build time, so `po/` stays as KDE
 publishes it. Moving to a newer Dolphin means applying the changes to the new

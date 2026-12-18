@@ -15,7 +15,7 @@
 
 class QAction;
 class QHBoxLayout;
-class SheetViewer;
+class ContentViewer;
 class QLabel;
 class QToolButton;
 
@@ -25,8 +25,8 @@ class ReadOnlyPart;
 }
 
 /**
- * @brief Shows a file inside a Dolphin tab by embedding a KParts viewer
- *        (Okular for PDF, Gwenview for images, ARMA CAD for drawings).
+ * @brief Shows a file inside a Dolphin tab by its own viewers (PDF and CAD
+ *        drawings, text, tables) or a KParts viewer (Gwenview for images).
  */
 class DolphinFileViewer : public QWidget
 {
@@ -55,7 +55,7 @@ public:
 
     QUrl url() const;
     QString mimeType() const;
-    /** KParts viewer, or nullptr if the file is drawn by the sheet viewer. */
+    /** KParts viewer, or nullptr if the file is shown by our own viewer. */
     KParts::ReadOnlyPart *part() const;
 
     /**
@@ -85,8 +85,8 @@ private:
     QUrl m_url;
     QString m_mimeType;
     QPointer<KParts::ReadOnlyPart> m_part;
-    QPointer<SheetViewer> m_sheetViewer;
-    QPointer<QWidget> m_sheetToolBar;
+    QPointer<ContentViewer> m_viewer;
+    QPointer<QWidget> m_viewerToolBar;
     QHBoxLayout *m_headerLayout;
     QLabel *m_titleLabel;
     QToolButton *m_externalButton;

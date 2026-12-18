@@ -11,6 +11,8 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 "
+"|| n%100>=20) ? 1 : 2);\n"
 
 #: dolphinfileviewer.cpp
 #, kde-format
@@ -965,3 +967,159 @@ msgstr "Pliki w kartach, przeglądarka PDF i CAD"
 msgctxt "@info:credit"
 msgid "This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.\n\nIt is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY.\n\nIt is based on Dolphin (GPL-2.0-or-later) and uses MuPDF (AGPL-3.0), PDFium through Qt PDF and LibreDWG (GPL-3.0-or-later).\n\nhttps://www.gnu.org/licenses/agpl-3.0.html"
 msgstr "Ten program jest wolnym oprogramowaniem: możesz go rozpowszechniać i zmieniać na warunkach licencji GNU Affero General Public License opublikowanej przez Free Software Foundation, w wersji 3 albo (według uznania) dowolnej późniejszej.\n\nJest rozpowszechniany w nadziei, że będzie użyteczny, ale BEZ ŻADNEJ GWARANCJI.\n\nJest oparty na Dolphinie (GPL-2.0-or-later) i korzysta z MuPDF (AGPL-3.0), PDFium przez Qt PDF oraz LibreDWG (GPL-3.0-or-later).\n\nhttps://www.gnu.org/licenses/agpl-3.0.html"
+
+#: textview
+#, kde-format
+msgctxt "@info"
+msgid "Reading the file…"
+msgstr "Wczytywanie pliku…"
+
+#: textview
+#, kde-format
+msgctxt "@label"
+msgid "only the beginning"
+msgstr "tylko początek"
+
+#: textview
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "The table is too large: only the first %1 rows are shown."
+msgstr "Tabela jest za duża: widać tylko pierwsze %1 wierszy."
+
+#: textview
+#, kde-format
+msgctxt "@action:button"
+msgid "Search"
+msgstr "Szukaj"
+
+#: textview
+#, kde-format
+msgctxt "@info match number"
+msgid "%1 of %2"
+msgstr "%1 z %2"
+
+#: textview
+#, kde-format
+msgctxt "@info"
+msgid "The file is not text."
+msgstr "To nie jest plik tekstowy."
+
+#: textview
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "Search in the file…"
+msgstr "Szukaj w pliku…"
+
+#: textview
+#, kde-format
+msgctxt "@action:button"
+msgid "Previous Match"
+msgstr "Poprzednie wystąpienie"
+
+#: textview
+#, kde-format
+msgctxt "@action:button"
+msgid "Next Match"
+msgstr "Następne wystąpienie"
+
+#: textview
+#, kde-format
+msgctxt "@action:button"
+msgid "Close Search"
+msgstr "Zamknij wyszukiwanie"
+
+#: textview
+#, kde-format
+msgctxt "@label kind of file"
+msgid "Text"
+msgstr "Tekst"
+
+#: textview
+#, kde-format
+msgctxt "@label"
+msgid "only the beginning, %1 of %2"
+msgstr "tylko początek, %1 z %2"
+
+#: textview
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Kind of file, number of lines and the encoding the text was read in"
+msgstr "Rodzaj pliku, liczba wierszy i kodowanie, w którym odczytano tekst"
+
+#: textview
+#, kde-format
+msgctxt "@action:button"
+msgid "Source"
+msgstr "Źródło"
+
+#: textview
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Show the Markdown source instead of the formatted text"
+msgstr "Pokaż źródło Markdown zamiast sformatowanego tekstu"
+
+#: textview
+#, kde-format
+msgctxt "@action:button"
+msgid "Wrap Lines"
+msgstr "Zawijaj wiersze"
+
+#: textview
+#, kde-format
+msgctxt "@title:group"
+msgid "Contents"
+msgstr "Spis treści"
+
+#: textview
+#, kde-format
+msgctxt "@title:group"
+msgid "Declarations"
+msgstr "Deklaracje"
+
+#: textview
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "%1 — line %2"
+msgstr "%1 — wiersz %2"
+
+#: textview
+#, kde-format
+msgctxt "@info"
+msgid "The file is not an Excel workbook."
+msgstr "To nie jest skoroszyt Excela."
+
+#: textview
+#, kde-format
+msgctxt "@info"
+msgid "The workbook has no sheets."
+msgstr "Skoroszyt nie ma arkuszy."
+
+#: settings/filetabs/filetabssettingspage.cpp
+#, kde-format
+msgctxt "@option:check"
+msgid "Text and technical files (Markdown, code, JSON, XML, YAML, logs…)"
+msgstr "Pliki tekstowe i techniczne (Markdown, kod, JSON, XML, YAML, logi…)"
+
+#: settings/filetabs/filetabssettingspage.cpp
+#, kde-format
+msgctxt "@option:check"
+msgid "Spreadsheets and tables (XLSX, CSV, TSV)"
+msgstr "Arkusze i tabele (XLSX, CSV, TSV)"
+
+#: textview
+#, kde-format
+msgctxt "@label"
+msgid "%1 sheet"
+msgid_plural "%1 sheets"
+msgstr[0] "%1 arkusz"
+msgstr[1] "%1 arkusze"
+msgstr[2] "%1 arkuszy"
+
+#: textview
+#, kde-format
+msgctxt "@label"
+msgid "%1 line"
+msgid_plural "%1 lines"
+msgstr[0] "%1 wiersz"
+msgstr[1] "%1 wiersze"
+msgstr[2] "%1 wierszy"

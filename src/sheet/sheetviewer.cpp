@@ -62,7 +62,7 @@ QToolButton *toolButton(const QString &icon, const QString &toolTip, QWidget *pa
 }
 
 SheetViewer::SheetViewer(QWidget *parent)
-    : QWidget(parent)
+    : ContentViewer(parent)
 {
     auto layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);

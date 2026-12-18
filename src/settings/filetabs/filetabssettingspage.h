@@ -34,6 +34,8 @@ private:
     QCheckBox *m_pdf;
     QCheckBox *m_images;
     QCheckBox *m_drawings;
+    QCheckBox *m_text;
+    QCheckBox *m_spreadsheets;
 };
 
 #endif

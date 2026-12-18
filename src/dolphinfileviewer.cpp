@@ -10,6 +10,8 @@
 #include "dolphindebug.h"
 #include "sheet/sheetdocument.h"
 #include "sheet/sheetviewer.h"
+#include "textview/tableviewer.h"
+#include "textview/textviewer.h"
 
 #include <KApplicationTrader>
 #include <KIO/JobUiDelegateFactory>
@@ -31,8 +33,8 @@
 namespace
 {
 /**
- * Types shown by a KParts viewer. PDF (and later CAD) is drawn by our own
- * sheet viewer; text files stay in Kate.
+ * Types shown by a KParts viewer. PDF and CAD are drawn by our own sheet
+ * viewer, text and tables by our own text viewers.
  */
 bool isPartViewableMimeType(const QString &mimeType)
 {
@@ -89,7 +91,7 @@ DolphinFileViewer::~DolphinFileViewer()
 {
     // The part owns its widget; delete it before our layout goes away.
     delete m_part;
-    delete m_sheetViewer;
+    delete m_viewer;
 }
 
 bool DolphinFileViewer::canOpen(const KFileItem &item)
@@ -101,15 +103,24 @@ bool DolphinFileViewer::canOpen(const KFileItem &item)
     if (SheetDocument::supports(mimeType)) {
         return item.targetUrl().isLocalFile();
     }
-    if (!isPartViewableMimeType(mimeType)) {
+    if (isPartViewableMimeType(mimeType)) {
+        static QHash<QString, bool> hasPart;
+        auto it = hasPart.constFind(mimeType);
+        if (it == hasPart.constEnd()) {
+            it = hasPart.insert(mimeType, !partsFor(mimeType).isEmpty());
+        }
+        if (it.value()) {
+            return true;
+        }
+    }
+    if (!item.targetUrl().isLocalFile()) {
         return false;
     }
-    static QHash<QString, bool> hasPart;
-    auto it = hasPart.constFind(mimeType);
-    if (it == hasPart.constEnd()) {
-        it = hasPart.insert(mimeType, !partsFor(mimeType).isEmpty());
+    if (TableViewer::supports(item.name(), mimeType)) {
+        return true;
     }
-    return it.value();
+    // A .desktop file starts its application, that stays as it is.
+    return !item.isDesktopFile() && TextViewer::supports(item.name(), mimeType);
 }
 
 bool DolphinFileViewer::opensInTab(const KFileItem &item)
@@ -124,17 +135,20 @@ bool DolphinFileViewer::opensInTab(const KFileItem &item)
     if (SheetDocument::isDrawing(mimeType)) {
         return GeneralSettings::openDrawingsInTab();
     }
-    if (mimeType.startsWith(QLatin1String("image/"))) {
+    if (isPartViewableMimeType(mimeType)) {
         return GeneralSettings::openImagesInTab();
     }
-    return true;
+    if (TableViewer::supports(item.name(), mimeType)) {
+        return GeneralSettings::openSpreadsheetsInTab();
+    }
+    return GeneralSettings::openTextInTab();
 }
 
 bool DolphinFileViewer::openFile(const QUrl &url, const QString &mimeType)
 {
     delete m_part;
-    delete m_sheetViewer;
-    delete m_sheetToolBar;
+    delete m_viewer;
+    delete m_viewerToolBar;
 
     m_url = url;
     m_mimeType = mimeType;
@@ -149,22 +163,33 @@ bool DolphinFileViewer::openFile(const QUrl &url, const QString &mimeType)
         m_externalButton->setIcon(QIcon::fromTheme(QStringLiteral("document-open")));
     }
 
+    const bool local = url.isLocalFile();
     if (SheetDocument::supports(mimeType)) {
-        m_sheetViewer = new SheetViewer(this);
-        connect(m_sheetViewer, &SheetViewer::loaded, this, [this](bool ok) {
+        m_viewer = new SheetViewer(this);
+    } else if (!isPartViewableMimeType(mimeType) || partsFor(mimeType).isEmpty()) {
+        if (local && TableViewer::supports(url.fileName(), mimeType)) {
+            m_viewer = new TableViewer(this);
+        } else if (local && TextViewer::supports(url.fileName(), mimeType)) {
+            m_viewer = new TextViewer(this);
+        }
+    }
+    if (m_viewer) {
+        connect(m_viewer, &ContentViewer::loaded, this, [this](bool ok) {
             if (!ok) {
                 return; // the viewer says why; "Open in…" stays at hand
             }
-            m_sheetToolBar = m_sheetViewer->toolBar();
-            m_headerLayout->insertWidget(m_headerLayout->indexOf(m_externalButton), m_sheetToolBar);
+            m_viewerToolBar = m_viewer->toolBar();
+            if (m_viewerToolBar) {
+                m_headerLayout->insertWidget(m_headerLayout->indexOf(m_externalButton), m_viewerToolBar);
+            }
             if (hasFocus() || isAncestorOf(QApplication::focusWidget())) {
-                m_sheetViewer->setFocus();
+                m_viewer->setFocus();
             }
             Q_EMIT sidePanelChanged();
         });
-        static_cast<QVBoxLayout *>(layout())->addWidget(m_sheetViewer, 1);
-        setFocusProxy(m_sheetViewer);
-        m_sheetViewer->openFile(url, mimeType);
+        static_cast<QVBoxLayout *>(layout())->addWidget(m_viewer, 1);
+        setFocusProxy(m_viewer);
+        m_viewer->openFile(url, mimeType);
         return true;
     }
 
@@ -201,12 +226,12 @@ KParts::ReadOnlyPart *DolphinFileViewer::part() const
 
 QWidget *DolphinFileViewer::sidePanel() const
 {
-    return m_sheetViewer ? m_sheetViewer->sidePanel() : nullptr;
+    return m_viewer ? m_viewer->sidePanel() : nullptr;
 }
 
 bool DolphinFileViewer::confirmClose()
 {
-    if (!m_sheetViewer || !m_sheetViewer->hasUnsavedChanges()) {
+    if (!m_viewer || !m_viewer->hasUnsavedChanges()) {
         return true;
     }
     const auto answer = KMessageBox::warningTwoActionsCancel(this,
@@ -215,7 +240,7 @@ bool DolphinFileViewer::confirmClose()
                                                              KStandardGuiItem::save(),
                                                              KStandardGuiItem::discard());
     if (answer == KMessageBox::PrimaryAction) {
-        return m_sheetViewer->save();
+        return m_viewer->save();
     }
     return answer == KMessageBox::SecondaryAction;
 }

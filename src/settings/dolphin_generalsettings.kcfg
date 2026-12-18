@@ -82,6 +82,14 @@
             <label>Open CAD drawings in a tab inside Dolphin</label>
             <default>true</default>
         </entry>
+        <entry name="OpenTextInTab" type="Bool">
+            <label>Open text and technical files in a tab inside Dolphin</label>
+            <default>true</default>
+        </entry>
+        <entry name="OpenSpreadsheetsInTab" type="Bool">
+            <label>Open spreadsheets and CSV tables in a tab inside Dolphin</label>
+            <default>true</default>
+        </entry>
         <entry name="BrowseThroughArchives" type="Bool">
             <label>Browse through archives</label>
             <default>false</default>

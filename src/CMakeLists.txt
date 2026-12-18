@@ -297,6 +297,11 @@ target_sources(dolphinstatic PRIVATE
     dolphinrecenttabsmenu.cpp
     dolphintabpage.cpp
     dolphinfileviewer.cpp
+    contentviewer.h
+    textview/tableviewer.cpp
+    textview/textprofile.cpp
+    textview/textviewer.cpp
+    textview/workbook.cpp
     sheet/cad/caddocument.cpp
     sheet/cad/cadgeometry.cpp
     sheet/cad/cadrenderer.cpp
@@ -503,8 +508,13 @@ target_link_libraries(dolphinstatic
     KF6::BookmarksWidgets
     Qt6::Pdf
     Qt6::Concurrent
+    KF6::Archive
     ${MUPDF_LIBRARY}
 )
+
+if(HAVE_SYNTAX_HIGHLIGHTING)
+    target_link_libraries(dolphinstatic KF6::SyntaxHighlighting)
+endif()
 
 if(HAVE_PACKAGEKIT)
     target_link_libraries(

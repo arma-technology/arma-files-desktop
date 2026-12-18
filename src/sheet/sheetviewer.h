@@ -7,6 +7,8 @@
 #ifndef SHEET_VIEWER_H
 #define SHEET_VIEWER_H
 
+#include "../contentviewer.h"
+
 #include <QFutureWatcher>
 #include <QPointer>
 #include <QUrl>
@@ -35,7 +37,7 @@ class SheetView;
  * created separately, so the host can put it next to the view — Dolphin
  * shows it in the left panel of the window.
  */
-class SheetViewer : public QWidget
+class SheetViewer : public ContentViewer
 {
     Q_OBJECT
 
@@ -44,25 +46,21 @@ public:
     ~SheetViewer() override;
 
     /** Starts reading @p url; loaded() tells how it went. */
-    void openFile(const QUrl &url, const QString &mimeType);
+    void openFile(const QUrl &url, const QString &mimeType) override;
 
     bool isLoaded() const;
 
     /** Page pictures or layers for a side panel; owned by the viewer. */
-    QWidget *sidePanel() const;
+    QWidget *sidePanel() const override;
 
     /** Page number, zoom and tool buttons; empty until loaded. */
-    QWidget *toolBar() const;
+    QWidget *toolBar() const override;
 
     /** Comments added or deleted and not saved into the file yet. */
-    bool hasUnsavedChanges() const;
+    bool hasUnsavedChanges() const override;
 
     /** Saves the changes into the file; tells the user if it fails. */
-    bool save();
-
-Q_SIGNALS:
-    /** The file was read (@p ok) or could not be (@p error). */
-    void loaded(bool ok, const QString &error);
+    bool save() override;
 
 private:
     void setUp(std::shared_ptr<SheetDocument> document);
