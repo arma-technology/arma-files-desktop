@@ -40,14 +40,12 @@ QString normalize(const QString &text)
 
 QString CadDocument::dwg2dxf()
 {
-    // Next to Dolphin ARMA first (copied with it), then the one built for
-    // ARMA CAD, then the system.
+    // Given explicitly, then installed next to the program
+    // (scripts/install-local.sh builds it there), then the system.
     const QString exe = QStringLiteral("dwg2dxf");
     const QStringList candidates = {
-        qEnvironmentVariable("DOLPHIN_ARMA_DWG2DXF"),
+        qEnvironmentVariable("ARMA_DWG2DXF"),
         QCoreApplication::applicationDirPath() + QStringLiteral("/../libexec/libredwg/bin/") + exe,
-        QDir::homePath() + QStringLiteral("/.local/dolphin-arma/libexec/libredwg/bin/") + exe,
-        QDir::homePath() + QStringLiteral("/projekty/aplikacje/desktop/arma-cad/tools/libredwg/bin/") + exe,
     };
     for (const QString &candidate : candidates) {
         if (!candidate.isEmpty() && QFileInfo(candidate).isExecutable()) {

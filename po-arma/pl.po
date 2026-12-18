@@ -941,3 +941,27 @@ msgstr "Kolor:"
 msgctxt "@label:textbox"
 msgid "Text:"
 msgstr "Tekst:"
+
+#: main.cpp
+#, kde-format
+msgctxt "@title"
+msgid "File manager with PDF and CAD drawings in tabs, based on KDE Dolphin"
+msgstr "Menedżer plików z PDF i rysunkami CAD w kartach, oparty na KDE Dolphin"
+
+#: main.cpp
+#, kde-format
+msgctxt "@info:credit"
+msgid "© 2026 ARMA\n© 2006–2025 The Dolphin Developers"
+msgstr "© 2026 ARMA\n© 2006–2025 Twórcy Dolphina"
+
+#: main.cpp
+#, kde-format
+msgctxt "@info:credit"
+msgid "Files in tabs, PDF and CAD viewer"
+msgstr "Pliki w kartach, przeglądarka PDF i CAD"
+
+#: main.cpp
+#, kde-format
+msgctxt "@info:credit"
+msgid "This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.\n\nIt is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY.\n\nIt is based on Dolphin (GPL-2.0-or-later) and uses MuPDF (AGPL-3.0), PDFium through Qt PDF and LibreDWG (GPL-3.0-or-later).\n\nhttps://www.gnu.org/licenses/agpl-3.0.html"
+msgstr "Ten program jest wolnym oprogramowaniem: możesz go rozpowszechniać i zmieniać na warunkach licencji GNU Affero General Public License opublikowanej przez Free Software Foundation, w wersji 3 albo (według uznania) dowolnej późniejszej.\n\nJest rozpowszechniany w nadziei, że będzie użyteczny, ale BEZ ŻADNEJ GWARANCJI.\n\nJest oparty na Dolphinie (GPL-2.0-or-later) i korzysta z MuPDF (AGPL-3.0), PDFium przez Qt PDF oraz LibreDWG (GPL-3.0-or-later).\n\nhttps://www.gnu.org/licenses/agpl-3.0.html"

@@ -91,13 +91,27 @@ int main(int argc, char **argv)
 
     KLocalizedString::setApplicationDomain(dolphinTranslationDomain);
 
+    // ARMA Files Desktop: Dolphin with PDF and CAD drawings in tabs. The
+    // component stays "dolphin", so settings and the user interface files
+    // are the ones of Dolphin.
     KAboutData aboutData(QStringLiteral("dolphin"),
-                         i18n("Dolphin"),
+                         QStringLiteral("ARMA Files Desktop"),
                          QStringLiteral(DOLPHIN_VERSION_STRING),
-                         i18nc("@title", "File Manager"),
-                         KAboutLicense::GPL,
-                         i18nc("@info:credit", "© 2006–2025 The Dolphin Developers"));
-    aboutData.setHomepage(QStringLiteral("https://apps.kde.org/dolphin"));
+                         i18nc("@title", "File manager with PDF and CAD drawings in tabs, based on KDE Dolphin"),
+                         KAboutLicense::GPL_V3,
+                         i18nc("@info:credit", "© 2026 ARMA\n© 2006–2025 The Dolphin Developers"));
+    // MuPDF (layers, comments, measuring lines) is under the AGPL, so the whole
+    // program is distributed under it.
+    aboutData.setLicenseText(i18nc("@info:credit",
+                                   "This program is free software: you can redistribute it and/or modify it under the terms of the "
+                                   "GNU Affero General Public License as published by the Free Software Foundation, either version 3 "
+                                   "of the License, or (at your option) any later version.\n\n"
+                                   "It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY.\n\n"
+                                   "It is based on Dolphin (GPL-2.0-or-later) and uses MuPDF (AGPL-3.0), PDFium through Qt PDF and "
+                                   "LibreDWG (GPL-3.0-or-later).\n\nhttps://www.gnu.org/licenses/agpl-3.0.html"));
+    aboutData.setHomepage(QStringLiteral("https://github.com/arma-technology/arma-files-desktop"));
+    aboutData.setBugAddress(QByteArrayLiteral("https://github.com/arma-technology/arma-files-desktop/issues"));
+    aboutData.addAuthor(QStringLiteral("ARMA"), i18nc("@info:credit", "Files in tabs, PDF and CAD viewer"), QStringLiteral("files@arma-technology.pl"));
     aboutData.addAuthor(i18nc("@info:credit", "Felix Ernst"),
                         i18nc("@info:credit", "Maintainer (since 2021) and developer"),
                         QStringLiteral("felixernst@kde.org"));

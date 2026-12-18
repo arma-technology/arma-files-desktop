@@ -1,51 +1,117 @@
-# Dolphin
+# ARMA Files Desktop
 
-Dolphin is KDE's file manager that lets you navigate and browse the contents of your hard drives, USB sticks, SD cards, and more. Creating, moving, or deleting files and folders is simple and fast. See more information [on Dolphin's homepage](https://apps.kde.org/dolphin/).
+**English** | [Polski](README.pl.md)
 
-![Screenshot](https://cdn.kde.org/screenshots/dolphin/dolphin.png)
+A file manager for Linux that opens PDF documents and CAD drawings (DXF, DWG)
+**inside itself, in a new tab next to the folder** — the way
+[ARMA Files](https://github.com/arma-technology/arma-files) does it on Android.
+It is [KDE Dolphin](https://apps.kde.org/dolphin/) with the PDF and CAD viewer
+of ARMA Files ported to C++/Qt: the same measuring with snapping, the same
+scale detection, the same comments.
 
-## User Documentation
+![A DXF drawing in a tab, with its layers in the side panel](docs/screenshots/dxf-layers.png)
 
-See https://userbase.kde.org/Special:myLanguage/Dolphin.
+## Features
 
-## Contributing
+**Files in tabs**
+- double click (or Enter) opens a PDF, a DXF/DWG drawing or an image in a new
+  tab right after the folder; *Back* or closing the tab returns to the folder
+- the side panel shows page pictures, layers or comments while a file is open,
+  and *Places* again for folders
+- *Shift*+double click and *Open With* still open the usual application;
+  *Open in Tab* is in the context menu of every file the viewer can show
+- *Settings → Files in Tabs*: PDF, images and CAD drawings each open in a tab
+  or in their application
+- file tabs are kept with the session; actions working on the hidden folder
+  (select all, delete, rename…) are switched off while a file tab is active
 
-Like other projects in the KDE ecosystem, contributions are welcome from all. This repository is managed in [KDE Invent](https://invent.kde.org/system/dolphin), our GitLab instance.
+**PDF** (pages drawn by PDFium — the engine of Chrome and of Android's
+PdfRenderer)
+- zoom up to 1024× that stays sharp: the visible part is rendered again at
+  screen resolution
+- search, including AutoCAD SHX texts (words that are only lines on the page)
+- layers (optional content)
+- comments: notes, outlined areas, photos pinned to the drawing, replies, *done*
+  marks, moving and deleting; measurements can be added as dimension lines;
+  everything is saved into the file and read by other PDF readers
 
-* Want to contribute code? See the [GitLab wiki page](https://community.kde.org/Infrastructure/GitLab) for a tutorial on how to send a merge request.
-* Reporting a bug? Please submit it on the [KDE Bugtracking System](https://bugs.kde.org/enter_bug.cgi?format=guided&product=dolphin). Please do not use the Issues
-tab to report bugs.
-* Is there a part of Dolphin that's not translated? See the [Getting Involved in Translation wiki page](https://community.kde.org/Get_Involved/translation) to see how
-you can help translate!
+**CAD drawings**
+- DXF (text and binary, R12–2018) read natively; DWG converted with
+  [LibreDWG](https://www.gnu.org/software/libredwg/)
+- blocks, dimensions, hatches with patterns, line types and weights, texts,
+  MTEXT, multileaders; layers with filter; light, dark and black-and-white
+  background
+- *Edit* opens the drawing in ARMA CAD, if it is installed
 
-If you get stuck or need help with anything at all, head over to the [KDE New Contributors room](https://go.kde.org/matrix/#/#kde-welcome:kde.org) on Matrix. For questions about Dolphin, please ask in the [KDE File Management room](https://go.kde.org/matrix/#/#kde-fm:kde.org). See [Matrix](https://community.kde.org/Matrix) for more details.
+**Measuring** (PDF and CAD)
+- snapping to ends, intersections, midpoints, centres and perpendiculars
+- *Shift* along an axis with *axis × line* — the distance from a wall
+- guides parallel or perpendicular to a chosen line
+- scale from the file (AutoCAD viewports), from the title block ("SCALE 1:50"),
+  from a list or by calibration; drawing units for CAD
 
-## Development Philosophy
+![Measuring along an axis to a wall](docs/screenshots/measuring.png)
 
-Dolphin is a file manager focusing on usability. When reading the term Usability people often assume that the focus is on newbies and only basic features are offered. This is not the case; Dolphin is quite full-featured, but the features are carefully chosen so as to not impede any of the users in the target user groups.
+![Comments of a PDF: an outlined area with a reply, marked done](docs/screenshots/pdf-comments.png)
 
-### Target User Groups
+## Installing
 
-Focusing on usability means that features are discoverable and efficient to use. The feature set is defined indirectly by the target user group of Dolphin:
+Requirements: Debian 13 or MX Linux 25 with KDE Plasma 6 (KDE Frameworks 6.9 or
+newer), and the Dolphin build dependencies.
 
-- **Lisa**: Lisa has been familiar with computers for 10 years. From her job, she has experience with Word, Excel and Outlook. At home she mainly uses the computer for browsing the web and writing e-mails. She requires a file manager for managing photos from the camera, documents she gets via e-mail, or PDFs she downloads with a browser. Lisa knows concepts like folders and a file hierarchy, but she is not familiar with the file hierarchy of Linux.
+```bash
+git clone https://github.com/arma-technology/arma-files-desktop.git
+cd arma-files-desktop
+scripts/install-local.sh
+```
 
-- **Simon**: Simon has been a developer at a software company for 8 years. At home he uses a file manager to maintain his large collection of photos and music. Additionally he owns a small homepage and needs to transfer updated files on the FTP server. Moving and copying files are regular tasks in Simon's workflow.
+The script installs the build dependencies (it asks for `sudo`), builds the
+program into `~/.local/arma-files-desktop`, builds LibreDWG for DWG drawings
+next to it (skip with `--no-dwg`), and adds *ARMA Files Desktop* to the menu.
+The Dolphin of the system stays installed and stays the default file manager.
+Both share Dolphin's settings, so keep them at the same version (the base is
+named below).
 
-Not part of the target user group of Dolphin are Fred and Jeff:
+## Relation to Dolphin
 
-- **Fred**: Fred is 75 years old and is able to write e-mails and browsing the web. He is not familiar with file hierarchies and stores all his documents on the desktop.
+The branch `main` is Dolphin **25.12.3** with the changes of ARMA Files Desktop
+on top. Almost all new code is in `src/sheet/` (the viewer), the rest are small
+hooks in the tab and window code. Translations added by this project are in
+`po-arma/` and are merged into Dolphin's at build time, so `po/` stays as KDE
+publishes it. Moving to a newer Dolphin means applying the changes to the new
+release; Dolphin 26.04 and newer need KDE Frameworks 6.23.
 
-- **Jeff**: Jeff is Linux-freak since the age of 16 a few years ago. He is a developer and in his spare time he acts as administrator for a small company. Jeff has two monitors to keep the overview about his huge number of opened applications.
+Bugs of ARMA Files Desktop belong here, not to KDE.
 
-This does not mean that Fred or Jeff cannot work with Dolphin. But there might be features and concepts of Dolphin that overburden Fred. Also Jeff might miss some features which are a must-have for his daily work. This is acceptable; there are other tools that cater specifically to their needs.
+## Feedback
 
-### Non-Intrusive Features
+Report bugs and ideas in [Issues](https://github.com/arma-technology/arma-files-desktop/issues),
+in English or Polish. For viewer bugs, the file that triggers the problem helps
+most — if it can't be public, a description and the version are enough.
 
-Before a feature is added in Dolphin, check whether the feature is mandatory for the target user group. If this is not the case, then this does not mean that the feature cannot be added; first it must be clarified whether the feature might be non-intrusive, so that it adds value for users outside the primary target user group of Dolphin. The term "non-intrusive" is mainly related to the user interface. A feature that adds a lot of clutter to the main menu, context menus or toolbar might harm the target user group. In this case the feature should not be added.
+## Support
 
-A good example of a feature that is non-intrusive is the embedded terminal in Dolphin. It only requires one entry inside a sub-menu, but adds great value for Jeff, who is not part of the target user group.
+ARMA Files Desktop is free and open source. If it's useful to you, you can
+support its development on [Ko-fi](https://ko-fi.com/armatechnology).
 
-### Options
+[![Support ARMA Files on Ko-fi](https://img.shields.io/badge/Ko--fi-support%20ARMA%20Files-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/armatechnology)
 
-Options are mandatory as the "average Joe" user does not exist. Still it is not the goal of Dolphin to offer options for all kind of things. Again the focus is on the possible needs of the target user group. Each additional option makes it harder finding other options, so the same rules for features are applied to options too.
+## License
+
+Copyright © ARMA (the viewer and the changes), © The Dolphin Developers
+(Dolphin).
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the [GNU Affero General Public License](https://www.gnu.org/licenses/agpl-3.0.html)
+version 3 or (at your option) any later version. It is distributed without any
+warranty.
+
+The files keep their own licenses, given in their headers and in `LICENSES/`:
+Dolphin is under GPL-2.0-or-later (parts LGPL), the new files of this project
+under GPL-2.0-or-later. The program as a whole is under the AGPL because it
+links [MuPDF](https://mupdf.com/) (AGPL-3.0), used for PDF layers, comments
+and the lines of a page. Other components: PDFium through Qt PDF (BSD-3-Clause,
+LGPL-3.0), LibreDWG (GPL-3.0-or-later, run as a separate program).
+
+*Dolphin* is a trademark of KDE e.V.; ARMA Files Desktop is not made or
+endorsed by KDE.
