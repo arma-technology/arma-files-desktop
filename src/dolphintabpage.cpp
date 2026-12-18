@@ -8,6 +8,7 @@
 #include "dolphintabpage.h"
 
 #include "dolphin_generalsettings.h"
+#include "dolphinfileviewer.h"
 #include "dolphinviewcontainer.h"
 
 #include <QFrame>
@@ -305,8 +306,11 @@ QByteArray DolphinTabPage::saveState() const
     stream << m_splitter->saveState();
     stream << m_splitterLastPosition;
 
-    if (!m_customLabel.isEmpty()) {
-        stream << m_customLabel;
+    // Always written so that the viewer state below can follow it.
+    stream << m_customLabel;
+
+    if (m_fileViewer) {
+        stream << m_fileViewer->url() << m_fileViewer->mimeType();
     }
 
     return state;
@@ -371,6 +375,67 @@ void DolphinTabPage::restoreState(const QByteArray &state)
         stream >> tabTitle;
         setCustomLabel(tabTitle);
     }
+
+    if (!stream.atEnd()) {
+        QUrl viewerUrl;
+        QString viewerMimeType;
+        stream >> viewerUrl >> viewerMimeType;
+        if (viewerUrl.isValid()) {
+            openFileViewer(viewerUrl, viewerMimeType);
+        }
+    } else if (m_fileViewer) {
+        closeFileViewer();
+    }
+}
+
+bool DolphinTabPage::openFileViewer(const QUrl &url, const QString &mimeType)
+{
+    if (!m_fileViewer) {
+        m_fileViewer = new DolphinFileViewer(this);
+        static_cast<QGridLayout *>(layout())->addWidget(m_fileViewer, 1, 0);
+        connect(m_fileViewer, &DolphinFileViewer::showFolderRequested, this, [this]() {
+            const QUrl fileUrl = m_fileViewer->url();
+            closeFileViewer();
+            m_primaryViewContainer->view()->markUrlsAsSelected({fileUrl});
+            m_primaryViewContainer->view()->markUrlAsCurrent(fileUrl);
+        });
+        // Navigating the hidden folder view (e.g. with the location bar)
+        // means the user wants to browse again.
+        connect(m_primaryViewContainer->view(), &DolphinView::urlChanged, m_fileViewer, [this](const QUrl &folderUrl) {
+            if (m_fileViewer && folderUrl.adjusted(QUrl::StripTrailingSlash) != m_fileViewer->url().adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash)) {
+                closeFileViewer();
+            }
+        });
+    }
+
+    if (!m_fileViewer->openFile(url, mimeType)) {
+        closeFileViewer();
+        return false;
+    }
+
+    m_splitter->hide();
+    m_fileViewer->show();
+    m_fileViewer->setFocus();
+    Q_EMIT fileViewerChanged();
+    return true;
+}
+
+void DolphinTabPage::closeFileViewer()
+{
+    if (!m_fileViewer) {
+        return;
+    }
+    m_fileViewer->hide();
+    m_fileViewer->deleteLater();
+    m_fileViewer = nullptr;
+    m_splitter->show();
+    activeViewContainer()->view()->setFocus();
+    Q_EMIT fileViewerChanged();
+}
+
+DolphinFileViewer *DolphinTabPage::fileViewer() const
+{
+    return m_fileViewer;
 }
 
 void DolphinTabPage::setActive(bool active)
@@ -383,6 +448,10 @@ void DolphinTabPage::setActive(bool active)
     }
     // we want view to fire activated when goes from false to true
     activeViewContainer()->setActive(active);
+    if (active && m_fileViewer) {
+        // Keys go to the document, not to the folder view hidden under it.
+        m_fileViewer->setFocus();
+    }
 }
 
 void DolphinTabPage::setCustomLabel(const QString &label)

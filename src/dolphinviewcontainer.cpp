@@ -14,6 +14,7 @@
 #include "dolphin_generalsettings.h"
 #include "dolphin_iconsmodesettings.h"
 #include "dolphindebug.h"
+#include "dolphinfileviewer.h"
 #include "dolphinplacesmodelsingleton.h"
 #include "filterbar/filterbar.h"
 #include "global.h"
@@ -763,6 +764,12 @@ void DolphinViewContainer::slotItemActivated(const KFileItem &item)
         } else {
             setUrl(url);
         }
+        return;
+    }
+
+    // Files Dolphin can show itself open in a new tab; Shift opens them externally.
+    if (!(QGuiApplication::keyboardModifiers() & Qt::ShiftModifier) && DolphinFileViewer::opensInTab(item)) {
+        Q_EMIT fileViewRequested(item.targetUrl(), item.mimetype());
         return;
     }
 

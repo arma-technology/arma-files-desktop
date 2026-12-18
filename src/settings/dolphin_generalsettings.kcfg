@@ -70,6 +70,18 @@
             <label>Should the view properties be used for all folders</label>
             <default>true</default>
         </entry>
+        <entry name="OpenPdfInTab" type="Bool">
+            <label>Open PDF documents in a tab inside Dolphin</label>
+            <default>true</default>
+        </entry>
+        <entry name="OpenImagesInTab" type="Bool">
+            <label>Open images in a tab inside Dolphin</label>
+            <default>true</default>
+        </entry>
+        <entry name="OpenDrawingsInTab" type="Bool">
+            <label>Open CAD drawings in a tab inside Dolphin</label>
+            <default>true</default>
+        </entry>
         <entry name="BrowseThroughArchives" type="Bool">
             <label>Browse through archives</label>
             <default>false</default>

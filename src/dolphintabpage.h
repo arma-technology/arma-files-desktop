@@ -15,6 +15,7 @@
 #include <QUrl>
 #include <QWidget>
 
+class DolphinFileViewer;
 class DolphinNavigatorsWidgetAction;
 class DolphinViewContainer;
 class QVariantAnimation;
@@ -145,6 +146,19 @@ public:
      * This @p label will be kept until it is overwritten by calling this method again.
      * Calling this with an empty string will restore the automatic labelling.
      */
+    /**
+     * Shows @p url inside this tab using an embedded viewer. The folder view
+     * stays underneath and comes back when the viewer is closed.
+     * @return False if no viewer could be created for @p mimeType.
+     */
+    bool openFileViewer(const QUrl &url, const QString &mimeType);
+
+    /** Closes the embedded viewer and shows the folder view again. */
+    void closeFileViewer();
+
+    /** @return The embedded viewer or nullptr if the tab shows a folder. */
+    DolphinFileViewer *fileViewer() const;
+
     void setCustomLabel(const QString &label);
 
     /**
@@ -155,6 +169,9 @@ public:
 Q_SIGNALS:
     void activeViewChanged(DolphinViewContainer *viewContainer);
     void activeViewUrlChanged(const QUrl &url);
+
+    /** Emitted when the embedded viewer was opened or closed. */
+    void fileViewerChanged();
 
 private Q_SLOTS:
     /**
@@ -222,6 +239,7 @@ private:
     /** @see setCustomLabel(). */
     QString m_customLabel;
     int m_splitterLastPosition = 0;
+    QPointer<DolphinFileViewer> m_fileViewer;
 };
 
 class DolphinTabPageSplitterHandle : public QSplitterHandle

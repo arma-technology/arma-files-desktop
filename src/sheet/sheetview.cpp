@@ -1,0 +1,687 @@
+/*
+ * SPDX-FileCopyrightText: 2026 ARMA <files@arma-technology.pl>
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#include "sheetview.h"
+
+#include "sheetdocument.h"
+#include "sheetrenderer.h"
+
+#include <QApplication>
+#include <QGuiApplication>
+#include <QNativeGestureEvent>
+#include <QPainter>
+#include <QScrollBar>
+#include <QSet>
+#include <QWheelEvent>
+
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+constexpr qreal Margin = 12;
+constexpr qreal Gap = 12;
+constexpr qreal ZoomStep = 1.25;
+/** Pixels of whole-page images kept in memory (~600 MB in ARGB32). */
+constexpr qint64 CachePixels = 150'000'000;
+/** The detail image covers a bit more than the view, so small pans stay sharp. */
+constexpr qreal DetailOverscan = 0.25;
+
+QString baseKey(int page)
+{
+    return QStringLiteral("p%1").arg(page);
+}
+
+QString detailKey(int page)
+{
+    return QStringLiteral("d%1").arg(page);
+}
+}
+
+SheetView::SheetView(SheetDocument *document, SheetRenderer *renderer, QWidget *parent)
+    : QAbstractScrollArea(parent)
+    , m_document(document)
+    , m_renderer(renderer)
+    , m_pageSizes(document->pageSizes())
+{
+    setFrameShape(QFrame::NoFrame);
+    setFocusPolicy(Qt::StrongFocus);
+    viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
+    viewport()->setAttribute(Qt::WA_AcceptTouchEvents);
+    viewport()->setCursor(Qt::OpenHandCursor);
+
+    m_detailTimer.setSingleShot(true);
+    m_detailTimer.setInterval(80);
+    connect(&m_detailTimer, &QTimer::timeout, this, &SheetView::requestDetails);
+    connect(m_renderer, &SheetRenderer::rendered, this, &SheetView::slotRendered);
+}
+
+int SheetView::pageCount() const
+{
+    return m_pageSizes.size();
+}
+
+int SheetView::currentPage() const
+{
+    return std::max(m_currentPage, 0);
+}
+
+int SheetView::zoomPercent() const
+{
+    if (m_pageSizes.isEmpty()) {
+        return 100;
+    }
+    if (m_document->modelUnits()) {
+        // A drawing has no paper size: 100 % is the whole sheet in view.
+        return qRound(m_viewport.zoom / std::min(m_layout.minZoom(viewport()->height()), 1.0) * 100);
+    }
+    // A PDF point is 1/72 inch.
+    const qreal shownPerPoint = m_layout.pageWidth() * m_viewport.zoom / std::max(m_pageSizes.at(currentPage()).width(), 1e-6);
+    const qreal realPerPoint = logicalDpiX() / 72.0;
+    return qRound(shownPerPoint / realPerPoint * 100);
+}
+
+QSizeF SheetView::pageSize(int page) const
+{
+    return m_pageSizes.value(page);
+}
+
+qreal SheetView::screenPerUnit(int page) const
+{
+    return m_layout.pageWidth() * m_viewport.zoom / std::max(m_pageSizes.value(page).width(), 1e-6);
+}
+
+QPointF SheetView::toScreen(int page, QPointF point) const
+{
+    const QRectF rect = pageRect(page);
+    return rect.topLeft() + point * screenPerUnit(page);
+}
+
+int SheetView::pageAtScreen(QPointF position) const
+{
+    return m_layout.pageAt((position.y() + m_viewport.y) / m_viewport.zoom);
+}
+
+QPointF SheetView::toPage(int page, QPointF position) const
+{
+    const QRectF rect = pageRect(page);
+    return (position - rect.topLeft()) / screenPerUnit(page);
+}
+
+void SheetView::showRect(int page, const QRectF &rect)
+{
+    const qreal unit = m_layout.pageWidth() / std::max(m_pageSizes.value(page).width(), 1e-6);
+    // Layout coordinates of the rectangle at zoom 1.
+    const QRectF target(QPointF(Margin, m_layout.pageTop(page)) + rect.topLeft() * unit, rect.size() * unit);
+    qreal zoom = m_viewport.zoom;
+    // A hit larger than the view would not show whole; zoom out to fit it.
+    const qreal fit = std::min(viewport()->width() * 0.8 / std::max(target.width(), 1e-6), viewport()->height() * 0.8 / std::max(target.height(), 1e-6));
+    // A hit too small to read (a text in a whole drawing) is zoomed into.
+    const qreal readable = 40 / std::max(target.height(), 1e-6);
+    zoom = std::clamp(std::max(zoom, std::min(readable, fit)), 0.0, std::min(fit, m_layout.maxZoom()));
+    const QRectF onScreen(target.topLeft() * zoom - QPointF(m_viewport.x, m_viewport.y), target.size() * zoom);
+    if (qFuzzyCompare(zoom, m_viewport.zoom) && QRectF(viewport()->rect()).adjusted(20, 20, -20, -20).contains(onScreen)) {
+        viewport()->update();
+        return;
+    }
+    setViewport(SheetViewport::centeredOn(target.center().x(), target.center().y(), zoom, viewport()->width(), viewport()->height()));
+}
+
+void SheetView::contentChanged()
+{
+    ++m_generation;
+    m_pending.clear();
+    m_pendingSize.clear();
+    m_renderer->cancel(QStringLiteral("p"));
+    m_renderer->cancel(QStringLiteral("d"));
+    m_details.clear();
+    scheduleDetails();
+    viewport()->update();
+}
+
+void SheetView::addOverlay(SheetOverlay *overlay)
+{
+    if (!m_overlays.contains(overlay)) {
+        m_overlays.append(overlay);
+    }
+    viewport()->update();
+}
+
+void SheetView::removeOverlay(SheetOverlay *overlay)
+{
+    m_overlays.removeAll(overlay);
+    viewport()->update();
+}
+
+void SheetView::setTool(SheetTool *tool)
+{
+    m_tool = tool;
+    viewport()->setMouseTracking(tool);
+    viewport()->setCursor(tool ? Qt::CrossCursor : Qt::OpenHandCursor);
+    if (tool && m_mouseInside) {
+        tool->hover(m_mousePos, QGuiApplication::keyboardModifiers());
+    }
+    viewport()->update();
+}
+
+SheetTool *SheetView::tool() const
+{
+    return m_tool;
+}
+
+void SheetView::zoomIn()
+{
+    zoomAround(ZoomStep, QPointF(viewport()->width() / 2.0, viewport()->height() / 2.0));
+}
+
+void SheetView::zoomOut()
+{
+    zoomAround(1 / ZoomStep, QPointF(viewport()->width() / 2.0, viewport()->height() / 2.0));
+}
+
+void SheetView::fitWidth()
+{
+    const int page = currentPage();
+    // Keep the part of the page that is in the middle of the view.
+    const qreal centerY = (m_viewport.y + viewport()->height() / 2.0) / m_viewport.zoom;
+    const qreal y = std::clamp(centerY, m_layout.pageTop(page), m_layout.pageTop(page) + m_layout.pageHeight(page));
+    setZoomCentered(1, QPointF(m_layout.viewWidth() / 2, y));
+}
+
+void SheetView::fitPage()
+{
+    const int page = currentPage();
+    const qreal zoom = std::min(m_layout.minZoom(viewport()->height()), 1.0);
+    setZoomCentered(zoom, QPointF(m_layout.viewWidth() / 2, m_layout.pageTop(page) + m_layout.pageHeight(page) / 2));
+}
+
+void SheetView::goToPage(int page)
+{
+    if (page < 0 || page >= pageCount()) {
+        return;
+    }
+    SheetViewport next = m_viewport;
+    const qreal pageScreenHeight = m_layout.pageHeight(page) * m_viewport.zoom;
+    if (pageScreenHeight <= viewport()->height()) {
+        // Whole page fits: put it in the middle.
+        next.y = (m_layout.pageTop(page) + m_layout.pageHeight(page) / 2) * m_viewport.zoom - viewport()->height() / 2.0;
+    } else {
+        next.y = (m_layout.pageTop(page) - Margin) * m_viewport.zoom;
+    }
+    setViewport(next);
+}
+
+void SheetView::relayout()
+{
+    const QSize size = viewport()->size();
+    if (size.isEmpty() || m_pageSizes.isEmpty()) {
+        return;
+    }
+    const SheetLayout oldLayout = m_layout;
+    m_layout = SheetLayout(m_pageSizes, size.width(), Margin, Gap);
+
+    if (!m_laidOut) {
+        m_laidOut = true;
+        m_viewport = SheetViewport{}.clamped(m_layout, size.height(), m_layout.maxZoom());
+        if (pageCount() == 1) {
+            // A single sheet (a drawing) is easiest to read whole.
+            fitPage();
+        } else {
+            setViewport(m_viewport);
+        }
+    } else {
+        setViewport(m_viewport.relaidOut(oldLayout, m_lastViewHeight, m_layout, size.height()));
+    }
+    // The real size in percent depends on the width of the view too.
+    Q_EMIT zoomChanged();
+}
+
+void SheetView::setViewport(const SheetViewport &viewport)
+{
+    const SheetViewport clamped = viewport.clamped(m_layout, this->viewport()->height(), m_layout.maxZoom());
+    const bool zoomChangedNow = !qFuzzyCompare(clamped.zoom, m_viewport.zoom);
+    m_viewport = clamped;
+    m_lastViewHeight = this->viewport()->height();
+    updateScrollBars();
+
+    const int page = m_layout.pageAt((m_viewport.y + this->viewport()->height() / 2.0) / m_viewport.zoom);
+    if (page != m_currentPage) {
+        m_currentPage = page;
+        Q_EMIT currentPageChanged(page);
+    }
+    if (zoomChangedNow) {
+        Q_EMIT zoomChanged();
+    }
+    scheduleDetails();
+    if (m_tool && m_mouseInside) {
+        // The page moved under the mouse: snap again.
+        m_tool->hover(m_mousePos, QGuiApplication::keyboardModifiers());
+    }
+    this->viewport()->update();
+}
+
+void SheetView::updateScrollBars()
+{
+    m_updatingScrollBars = true;
+    const qreal contentWidth = m_layout.viewWidth() * m_viewport.zoom;
+    const qreal contentHeight = m_layout.height() * m_viewport.zoom;
+    const int viewWidth = viewport()->width();
+    const int viewHeight = viewport()->height();
+
+    horizontalScrollBar()->setRange(0, std::max(0, int(std::ceil(contentWidth - viewWidth))));
+    horizontalScrollBar()->setPageStep(viewWidth);
+    horizontalScrollBar()->setSingleStep(40);
+    horizontalScrollBar()->setValue(int(std::max<qreal>(m_viewport.x, 0)));
+
+    verticalScrollBar()->setRange(0, std::max(0, int(std::ceil(contentHeight - viewHeight))));
+    verticalScrollBar()->setPageStep(viewHeight);
+    verticalScrollBar()->setSingleStep(40);
+    verticalScrollBar()->setValue(int(std::max<qreal>(m_viewport.y, 0)));
+    m_updatingScrollBars = false;
+}
+
+void SheetView::scrollContentsBy(int dx, int dy)
+{
+    Q_UNUSED(dx)
+    Q_UNUSED(dy)
+    if (m_updatingScrollBars) {
+        return;
+    }
+    SheetViewport next = m_viewport;
+    if (horizontalScrollBar()->maximum() > 0) {
+        next.x = horizontalScrollBar()->value();
+    }
+    if (verticalScrollBar()->maximum() > 0) {
+        next.y = verticalScrollBar()->value();
+    }
+    setViewport(next);
+}
+
+void SheetView::zoomAround(qreal factor, QPointF point)
+{
+    setViewport(m_viewport.zoomedAround(factor, point.x(), point.y(), m_layout.minZoom(viewport()->height()), m_layout.maxZoom()));
+}
+
+void SheetView::setZoomCentered(qreal zoom, QPointF layoutPoint)
+{
+    setViewport(SheetViewport::centeredOn(layoutPoint.x(), layoutPoint.y(), zoom, viewport()->width(), viewport()->height()));
+}
+
+QRectF SheetView::pageRect(int page) const
+{
+    const qreal zoom = m_viewport.zoom;
+    return QRectF(Margin * zoom - m_viewport.x,
+                  m_layout.pageTop(page) * zoom - m_viewport.y,
+                  m_layout.pageWidth() * zoom,
+                  m_layout.pageHeight(page) * zoom);
+}
+
+QSize SheetView::pageDeviceSize(int page) const
+{
+    const QRectF rect = pageRect(page);
+    const qreal dpr = devicePixelRatioF();
+    return QSize(std::max(1, qRound(rect.width() * dpr)), std::max(1, qRound(rect.height() * dpr)));
+}
+
+int SheetView::baseWidthFor(int page) const
+{
+    // Rendering at the shown size, rounded up to a few steps, so that zooming
+    // does not render the page again at every wheel notch.
+    const int shown = pageDeviceSize(page).width();
+    const int base = std::max(1024, qRound(viewport()->width() * devicePixelRatioF()));
+    static constexpr int small[] = {128, 256, 512};
+    for (int step : small) {
+        if (shown <= step) {
+            return step;
+        }
+    }
+    if (shown <= base) {
+        return base;
+    }
+    return shown <= base * 2 ? base * 2 : base * 3;
+}
+
+void SheetView::requestBase(int page)
+{
+    const QSize wanted = RenderBudget::fit(baseWidthFor(page), m_pageSizes.at(page).width(), m_pageSizes.at(page).height());
+    const QString key = baseKey(page);
+    const auto existing = m_pages.constFind(page);
+    if (existing != m_pages.constEnd() && existing->image.width() == wanted.width() && existing->generation == m_generation) {
+        return;
+    }
+    if (m_pending.contains(key) && m_pendingSize.value(key) == wanted) {
+        return;
+    }
+    const quint64 serial = m_renderer->request({key, 0, SheetRenderer::Page, page, wanted, QRect()});
+    m_pending.insert(key, serial);
+    m_pendingSize.insert(key, wanted);
+}
+
+void SheetView::scheduleDetails()
+{
+    m_detailTimer.start();
+}
+
+void SheetView::requestDetails()
+{
+    const QSize viewSize = viewport()->size() * devicePixelRatioF();
+    const qreal dpr = devicePixelRatioF();
+    QSet<int> wanted;
+    for (int page = 0; page < pageCount(); ++page) {
+        const QRectF rect = pageRect(page);
+        if (!rect.intersects(QRectF(viewport()->rect()))) {
+            continue;
+        }
+        const QSize pageSize = pageDeviceSize(page);
+        const int baseWidth = m_pages.value(page).image.width();
+        if (baseWidth == 0) {
+            continue; // the whole page comes first
+        }
+        const QRect visible = RenderBudget::detailRegion(rect.topLeft() * dpr, pageSize, viewSize, baseWidth);
+        if (visible.isEmpty()) {
+            continue;
+        }
+        wanted.insert(page);
+
+        const auto existing = m_details.constFind(page);
+        if (existing != m_details.constEnd() && existing->pageSize == pageSize && existing->clip.contains(visible)) {
+            continue;
+        }
+        const QString key = detailKey(page);
+        const int dx = int(visible.width() * DetailOverscan);
+        const int dy = int(visible.height() * DetailOverscan);
+        QRect clip = visible.adjusted(-dx, -dy, dx, dy).intersected(QRect(QPoint(0, 0), pageSize));
+        if (qint64(clip.width()) * clip.height() > RenderBudget::MaxPixels) {
+            clip = visible;
+        }
+        if (m_pending.contains(key) && m_pendingSize.value(key) == pageSize) {
+            continue;
+        }
+        const quint64 serial = m_renderer->request({key, 0, SheetRenderer::Detail, page, pageSize, clip});
+        m_pending.insert(key, serial);
+        m_pendingSize.insert(key, pageSize);
+    }
+
+    // Details of pages that scrolled away are not needed any more.
+    for (auto it = m_details.begin(); it != m_details.end();) {
+        if (!wanted.contains(it.key())) {
+            it = m_details.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void SheetView::slotRendered(const QString &key, quint64 serial, int page, const QRect &clip, const QSize &pageSize, const QImage &image)
+{
+    if (m_pending.value(key) != serial) {
+        return; // a newer request replaced this one
+    }
+    m_pending.remove(key);
+    m_pendingSize.remove(key);
+    if (image.isNull()) {
+        return;
+    }
+    if (clip.isEmpty()) {
+        m_pages.insert(page, {image, m_generation, pageSize, QRect()});
+        evictImages();
+        scheduleDetails();
+    } else {
+        m_details.insert(page, {image, m_generation, pageSize, clip});
+    }
+    viewport()->update();
+}
+
+void SheetView::evictImages()
+{
+    qint64 total = 0;
+    for (const RenderedImage &rendered : std::as_const(m_pages)) {
+        total += qint64(rendered.image.width()) * rendered.image.height();
+    }
+    if (total <= CachePixels) {
+        return;
+    }
+    QList<int> pages = m_pages.keys();
+    const int current = currentPage();
+    std::sort(pages.begin(), pages.end(), [current](int a, int b) {
+        return std::abs(a - current) > std::abs(b - current);
+    });
+    for (int page : std::as_const(pages)) {
+        if (total <= CachePixels || std::abs(page - current) <= 2) {
+            break;
+        }
+        const QImage &image = m_pages.value(page).image;
+        total -= qint64(image.width()) * image.height();
+        m_pages.remove(page);
+    }
+}
+
+void SheetView::paintEvent(QPaintEvent *event)
+{
+    Q_UNUSED(event)
+    QPainter painter(viewport());
+    painter.fillRect(viewport()->rect(), palette().color(QPalette::Window).darker(118));
+    if (!m_laidOut) {
+        return;
+    }
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+
+    const QRectF view(viewport()->rect());
+    const qreal dpr = devicePixelRatioF();
+    const int first = m_layout.pageAt(m_viewport.y / m_viewport.zoom);
+    for (int page = first; page < pageCount(); ++page) {
+        const QRectF rect = pageRect(page);
+        if (rect.top() > view.bottom()) {
+            break;
+        }
+        if (!rect.intersects(view)) {
+            continue;
+        }
+        painter.fillRect(rect.adjusted(1, 2, 1, 2), QColor(0, 0, 0, 50));
+        painter.fillRect(rect, QColor::fromRgb(m_document->paperColor()));
+
+        const auto base = m_pages.constFind(page);
+        if (base != m_pages.constEnd()) {
+            painter.drawImage(rect, base->image);
+        }
+        const auto detail = m_details.constFind(page);
+        if (detail != m_details.constEnd() && detail->pageSize == pageDeviceSize(page)) {
+            const QRectF target(rect.topLeft() + QPointF(detail->clip.topLeft()) / dpr, QSizeF(detail->clip.size()) / dpr);
+            painter.drawImage(target, detail->image);
+        }
+        requestBase(page);
+    }
+
+    painter.setRenderHint(QPainter::Antialiasing);
+    for (SheetOverlay *overlay : std::as_const(m_overlays)) {
+        painter.save();
+        overlay->paintOverlay(painter, *this);
+        painter.restore();
+    }
+    if (m_tool) {
+        m_tool->paintOverlay(painter, *this);
+    }
+}
+
+void SheetView::resizeEvent(QResizeEvent *event)
+{
+    QAbstractScrollArea::resizeEvent(event);
+    relayout();
+}
+
+bool SheetView::viewportEvent(QEvent *event)
+{
+    if (event->type() == QEvent::NativeGesture) {
+        auto gesture = static_cast<QNativeGestureEvent *>(event);
+        if (gesture->gestureType() == Qt::ZoomNativeGesture) {
+            zoomAround(1 + gesture->value(), gesture->position());
+            return true;
+        }
+    }
+    return QAbstractScrollArea::viewportEvent(event);
+}
+
+void SheetView::wheelEvent(QWheelEvent *event)
+{
+    if (event->modifiers() & Qt::ControlModifier) {
+        const qreal factor = std::pow(1.0015, event->angleDelta().y());
+        zoomAround(factor, event->position());
+        event->accept();
+        return;
+    }
+    QPointF delta = event->pixelDelta();
+    if (delta.isNull()) {
+        delta = QPointF(event->angleDelta()) / 120.0 * QApplication::wheelScrollLines() * 20;
+    }
+    if (event->modifiers() & Qt::ShiftModifier) {
+        delta = QPointF(delta.y(), delta.x());
+    }
+    setViewport(m_viewport.panned(delta.x(), delta.y()));
+    event->accept();
+}
+
+void SheetView::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton || event->button() == Qt::MiddleButton) {
+        m_pressed = true;
+        // Middle button always pans; the left one only once the mouse moves
+        // with a tool, so that a click can place a point.
+        m_dragging = !m_tool || event->button() == Qt::MiddleButton;
+        m_pressPos = event->position();
+        m_lastDragPos = event->position();
+        if (m_dragging) {
+            viewport()->setCursor(Qt::ClosedHandCursor);
+        }
+        event->accept();
+        return;
+    }
+    QAbstractScrollArea::mousePressEvent(event);
+}
+
+void SheetView::mouseMoveEvent(QMouseEvent *event)
+{
+    m_mousePos = event->position();
+    m_mouseInside = true;
+    if (m_pressed && !m_dragging && (event->position() - m_pressPos).manhattanLength() > QApplication::startDragDistance()) {
+        m_dragging = true;
+        viewport()->setCursor(Qt::ClosedHandCursor);
+    }
+    if (m_dragging) {
+        const QPointF delta = event->position() - m_lastDragPos;
+        m_lastDragPos = event->position();
+        setViewport(m_viewport.panned(delta.x(), delta.y()));
+        event->accept();
+        return;
+    }
+    if (m_tool) {
+        m_tool->hover(event->position(), event->modifiers());
+        viewport()->update();
+        return;
+    }
+    QAbstractScrollArea::mouseMoveEvent(event);
+}
+
+void SheetView::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (m_pressed) {
+        const bool clicked = !m_dragging && event->button() == Qt::LeftButton;
+        m_pressed = false;
+        m_dragging = false;
+        viewport()->setCursor(m_tool ? Qt::CrossCursor : Qt::OpenHandCursor);
+        if (clicked && m_tool) {
+            m_tool->click(event->position(), event->modifiers());
+            viewport()->update();
+        }
+        event->accept();
+        return;
+    }
+    QAbstractScrollArea::mouseReleaseEvent(event);
+}
+
+void SheetView::keyReleaseEvent(QKeyEvent *event)
+{
+    if ((event->key() == Qt::Key_Shift || event->key() == Qt::Key_Alt) && m_tool && m_mouseInside) {
+        m_tool->hover(m_mousePos, event->modifiers());
+        viewport()->update();
+    }
+    QAbstractScrollArea::keyReleaseEvent(event);
+}
+
+void SheetView::leaveEvent(QEvent *event)
+{
+    m_mouseInside = false;
+    if (m_tool) {
+        m_tool->leave();
+        viewport()->update();
+    }
+    QAbstractScrollArea::leaveEvent(event);
+}
+
+void SheetView::mouseDoubleClickEvent(QMouseEvent *event)
+{
+    if (event->button() != Qt::LeftButton) {
+        return;
+    }
+    if (m_tool) {
+        // Two quick clicks are two points of a measurement.
+        m_tool->click(event->position(), event->modifiers());
+        viewport()->update();
+        return;
+    }
+    // As double tap in ARMA Files: zoom into the point, or back out.
+    const qreal fitZoom = pageCount() == 1 ? std::min(m_layout.minZoom(viewport()->height()), 1.0) : 1.0;
+    if (m_viewport.zoom < fitZoom * 1.8) {
+        zoomAround(fitZoom * 3 / m_viewport.zoom, event->position());
+    } else if (pageCount() == 1) {
+        fitPage();
+    } else {
+        zoomAround(1 / m_viewport.zoom, event->position());
+    }
+}
+
+void SheetView::keyPressEvent(QKeyEvent *event)
+{
+    if (m_tool && m_tool->key(event)) {
+        viewport()->update();
+        return;
+    }
+    if ((event->key() == Qt::Key_Shift || event->key() == Qt::Key_Alt) && m_tool && m_mouseInside) {
+        // Modifiers change snapping: show it at once, not on the next move.
+        m_tool->hover(m_mousePos, event->modifiers());
+        viewport()->update();
+    }
+    switch (event->key()) {
+    case Qt::Key_Plus:
+    case Qt::Key_Equal:
+        zoomIn();
+        return;
+    case Qt::Key_Minus:
+        zoomOut();
+        return;
+    case Qt::Key_Home:
+        goToPage(0);
+        return;
+    case Qt::Key_End:
+        goToPage(pageCount() - 1);
+        return;
+    case Qt::Key_PageDown:
+    case Qt::Key_Space:
+        if (verticalScrollBar()->maximum() == 0 || verticalScrollBar()->value() == verticalScrollBar()->maximum()) {
+            goToPage(currentPage() + 1);
+        } else {
+            setViewport(m_viewport.panned(0, -viewport()->height() * 0.9));
+        }
+        return;
+    case Qt::Key_PageUp:
+        setViewport(m_viewport.panned(0, viewport()->height() * 0.9));
+        return;
+    default:
+        break;
+    }
+    QAbstractScrollArea::keyPressEvent(event);
+}
+
+#include "moc_sheetview.cpp"

@@ -1,0 +1,811 @@
+# Tłumaczenia dodane w Dolphinie ARMA (karty z plikami, PDF, CAD, komentarze).
+# Łączone przy budowaniu z po/pl/dolphin.po z KDE (msgcat --use-first), żeby
+# przy aktualizacji Dolphina plik KDE dało się podmienić bez konfliktów.
+msgid ""
+msgstr ""
+"Project-Id-Version: dolphin-arma\n"
+"PO-Revision-Date: 2026-12-19 00:00+0100\n"
+"Last-Translator: Artur\n"
+"Language-Team: Polish\n"
+"Language: pl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: dolphinfileviewer.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Show the folder containing this file"
+msgstr "Pokaż folder z tym plikiem"
+
+#: dolphinfileviewer.cpp
+#, kde-format
+msgctxt "@action:button %1 is an application name"
+msgid "Open in %1"
+msgstr "Otwórz w %1"
+
+#: dolphinfileviewer.cpp
+#, kde-format
+msgctxt "@action:button"
+msgid "Open With…"
+msgstr "Otwórz za pomocą…"
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Unsupported file type %1"
+msgstr "Nieobsługiwany rodzaj pliku %1"
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The document is protected with a password."
+msgstr "Dokument jest chroniony hasłem."
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The file does not exist."
+msgstr "Plik nie istnieje."
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The file is not a valid PDF document."
+msgstr "Plik nie jest poprawnym dokumentem PDF."
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Only local files can be shown."
+msgstr "Można pokazać tylko pliki lokalne."
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The document has no pages."
+msgstr "Dokument nie ma stron."
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Zoom out"
+msgstr "Pomniejsz"
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Zoom in"
+msgstr "Powiększ"
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Fit width"
+msgstr "Dopasuj do szerokości"
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Whole page"
+msgstr "Cała strona"
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@action:button"
+msgid "Edit"
+msgstr "Edytuj"
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Editing takes place in ARMA CAD"
+msgstr "Edycja odbywa się w ARMA CAD"
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@label page %1 of %2"
+msgid "Page %1 of %2"
+msgstr "Strona %1 z %2"
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@label page %1 (%2) of %3"
+msgid "Page %1 (%2) of %3"
+msgstr "Strona %1 (%2) z %3"
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@label zoom level"
+msgid "%1 %"
+msgstr "%1 %"
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "Pages"
+msgstr "Strony"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@label scale source"
+msgid "from the file"
+msgstr "z pliku"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@label scale source"
+msgid "from the title block"
+msgstr "z tabelki"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@label scale source"
+msgid "drawing units"
+msgstr "jednostki rysunku"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@label scale source"
+msgid "set"
+msgstr "ustawiona"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@label scale source"
+msgid "calibration"
+msgstr "kalibracja"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@label snap point"
+msgid "end"
+msgstr "koniec"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@label snap point"
+msgid "intersection"
+msgstr "przecięcie"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@label snap point"
+msgid "centre"
+msgstr "środek okręgu"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@label snap point"
+msgid "insertion point"
+msgstr "punkt wstawienia"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@label snap point"
+msgid "perpendicular"
+msgstr "prostopadle"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@label snap point"
+msgid "axis × line"
+msgstr "oś × linia"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@label snap point"
+msgid "midpoint"
+msgstr "środek"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@label snap point"
+msgid "on line"
+msgstr "na linii"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@label snap point"
+msgid "axis"
+msgstr "oś"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "Search in the document…"
+msgstr "Szukaj w dokumencie…"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Previous match (Shift+F3)"
+msgstr "Poprzednie trafienie (Shift+F3)"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Next match (F3)"
+msgstr "Następne trafienie (F3)"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Close search (Esc)"
+msgstr "Zamknij wyszukiwanie (Esc)"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info search progress"
+msgid "Searching… page %1 of %2"
+msgstr "Szukam… strona %1 z %2"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Not found"
+msgstr "Nie znaleziono"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info match %1 of %2"
+msgid "%1 of %2"
+msgstr "%1 z %2"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@option:check"
+msgid "Snapping"
+msgstr "Przyciąganie"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@option:check"
+msgid "Skip hatching"
+msgstr "Pomiń kreskowanie"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Scale of the measurement"
+msgstr "Skala pomiaru"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Snap to ends, intersections and midpoints of lines. Hold Alt to measure without snapping."
+msgstr "Przyciąganie do końców, przecięć i środków linii. Przytrzymaj Alt, żeby mierzyć bez przyciągania."
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Do not snap to hatching lines, only to edges of shapes"
+msgstr "Nie przyciągaj do linii kreskowania, tylko do krawędzi kształtów"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Remove the last measurement (Backspace)"
+msgstr "Usuń ostatni pomiar (Backspace)"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Stop measuring (Esc)"
+msgstr "Zakończ pomiar (Esc)"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info"
+msgid "set the scale"
+msgstr "ustaw skalę"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@action:button %1 scale, %2 where it comes from"
+msgid "Scale %1 (%2)"
+msgstr "Skala %1 (%2)"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@action:button"
+msgid "Set the scale…"
+msgstr "Ustaw skalę…"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Reading the lines of the drawing…"
+msgstr "Wczytuję linie rysunku…"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Recognizing hatching… snapping works meanwhile."
+msgstr "Rozpoznaję kreskowanie… przyciąganie działa w tym czasie."
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info length, then its horizontal and vertical part"
+msgid "%1   ·   Δx %2   Δy %3"
+msgstr "%1   ·   Δx %2   Δy %3"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Set the scale to see lengths"
+msgstr "Ustaw skalę, żeby zobaczyć długości"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Click the second point. Shift: along an axis, Esc: cancel."
+msgstr "Kliknij drugi punkt. Shift: w osi, Esc: anuluj."
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Click the first point. Alt: without snapping, drag: move the drawing."
+msgstr "Kliknij pierwszy punkt. Alt: bez przyciągania, przeciąganie: przesuwa rysunek."
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "Scale of the Measurement"
+msgstr "Skala pomiaru"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@option:radio %1 scale, %2 where it comes from"
+msgid "Scale %1 found %2"
+msgstr "Skala %1 odczytana %2"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@option:radio"
+msgid "Drawing scale:"
+msgstr "Skala rysunku:"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@option:radio"
+msgid "The last measurement is really:"
+msgstr "Ostatni pomiar ma naprawdę:"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "e.g. 3,25 m or 900"
+msgstr "np. 3,25 m albo 900"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Search in the document (Ctrl+F)"
+msgstr "Szukaj w dokumencie (Ctrl+F)"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@action:button"
+msgid "Measure"
+msgstr "Pomiar"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Measure distances with snapping to the drawing lines (M)"
+msgstr "Mierz odległości z przyciąganiem do linii rysunku (M)"
+
+#: settings/filetabs/filetabssettingspage.cpp
+#, kde-format
+msgctxt "@action:inmenu"
+msgid "Open in Tab"
+msgstr "Otwórz w karcie"
+
+#: settings/filetabs/filetabssettingspage.cpp
+#, kde-format
+msgctxt "@option:check"
+msgid "PDF documents"
+msgstr "Dokumenty PDF"
+
+#: settings/filetabs/filetabssettingspage.cpp
+#, kde-format
+msgctxt "@option:check"
+msgid "Images"
+msgstr "Obrazy"
+
+#: settings/filetabs/filetabssettingspage.cpp
+#, kde-format
+msgctxt "@option:check"
+msgid "CAD drawings (DXF, DWG)"
+msgstr "Rysunki CAD (DXF, DWG)"
+
+#: settings/filetabs/filetabssettingspage.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Files of the checked kinds open inside Dolphin, in a new tab next to the folder. The others open in their application. Shift+double-click and \"Open With\" always open the application; \"Open in Tab\" in the context menu is always available."
+msgstr "Pliki zaznaczonych rodzajów otwierają się w Dolphinie, w nowej karcie obok folderu. Pozostałe otwierają się w swoim programie. Shift+dwuklik i „Otwórz za pomocą” zawsze otwierają program; „Otwórz w karcie” jest zawsze w menu kontekstowym."
+
+#: settings/filetabs/filetabssettingspage.cpp
+#, kde-format
+msgctxt "@title:group"
+msgid "Files in Tabs"
+msgstr "Pliki w kartach"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@action:button %1 drawing unit, %2 where it comes from"
+msgid "Unit %1 (%2)"
+msgstr "Jednostka %1 (%2)"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@option:radio"
+msgid "Drawing unit:"
+msgstr "Jednostka rysunku:"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@item:inlistbox unit"
+msgid "inch"
+msgstr "cal"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@item:inlistbox unit"
+msgid "foot"
+msgstr "stopa"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@label %1 millimetres per drawing unit"
+msgid "%1 mm per unit"
+msgstr "%1 mm na jednostkę"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Reading the drawing…"
+msgstr "Wczytuję rysunek…"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Reading the document…"
+msgstr "Wczytuję dokument…"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The file cannot be shown here: %1"
+msgstr "Tego pliku nie da się tu pokazać: %1"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "Filter layers…"
+msgstr "Filtruj warstwy…"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@action:button all layers"
+msgid "All"
+msgstr "Wszystkie"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@action:button no layers"
+msgid "None"
+msgstr "Żadna"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@info"
+msgid "DWG drawings need LibreDWG (dwg2dxf), which is not installed."
+msgstr "Rysunki DWG wymagają LibreDWG (dwg2dxf), którego nie ma w systemie."
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@info"
+msgid "LibreDWG did not finish converting the drawing."
+msgstr "LibreDWG nie skończył zamiany rysunku."
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@info"
+msgid "LibreDWG could not read the drawing: %1"
+msgstr "LibreDWG nie odczytał rysunku: %1"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The file cannot be read."
+msgstr "Nie da się odczytać pliku."
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The file is not a valid DXF drawing."
+msgstr "Plik nie jest poprawnym rysunkiem DXF."
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The drawing has nothing to show in the model space."
+msgstr "Rysunek nie ma nic do pokazania w obszarze modelu."
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@label unit"
+msgid "inch"
+msgstr "cal"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@label unit"
+msgid "foot"
+msgstr "stopa"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@label"
+msgid "mm (assumed)"
+msgstr "mm (przyjęte)"
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The drawing is too large; only a part of it is shown."
+msgstr "Rysunek jest za duży; pokazana jest tylko część."
+
+#: sheet/cad/caddocument.cpp
+#, kde-format
+msgctxt "@info %1 list of object kinds"
+msgid "Not shown: %1"
+msgstr "Niepokazane: %1"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Guide parallel to a line: click the line, then measure from the first point along it"
+msgstr "Prowadnica równoległa do linii: kliknij linię, potem mierz od pierwszego punktu wzdłuż niej"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Guide perpendicular to a line: click the line, then measure from the first point across it"
+msgstr "Prowadnica prostopadła do linii: kliknij linię, potem mierz od pierwszego punktu w poprzek niej"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Add the measurements to the file as dimension annotations"
+msgstr "Dodaj pomiary do pliku jako adnotacje wymiarowe"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@action:button"
+msgid "To File"
+msgstr "Do pliku"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Click the line the guide follows."
+msgstr "Kliknij linię, wzdłuż której ma iść prowadnica."
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label snap point"
+msgid "guide"
+msgstr "prowadnica"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label snap point"
+msgid "guide × line"
+msgstr "prowadnica × linia"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Comments are not saved in the file yet."
+msgstr "Komentarze nie są jeszcze zapisane w pliku."
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@action:button"
+msgid "Save"
+msgstr "Zapisz"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@title:tab"
+msgid "Pages"
+msgstr "Strony"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@title:tab"
+msgid "Layers"
+msgstr "Warstwy"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@title:tab"
+msgid "Comments"
+msgstr "Komentarze"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Background of the drawing"
+msgstr "Tło rysunku"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The file could not be saved: %1"
+msgstr "Nie udało się zapisać pliku: %1"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label annotation type"
+msgid "Note"
+msgstr "Notatka"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label annotation type"
+msgid "Text"
+msgstr "Tekst"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label annotation type"
+msgid "Dimension"
+msgstr "Wymiar"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label annotation type"
+msgid "Line"
+msgstr "Linia"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label annotation type"
+msgid "Rectangle"
+msgstr "Prostokąt"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label annotation type"
+msgid "Ellipse"
+msgstr "Elipsa"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label annotation type"
+msgid "Area"
+msgstr "Pole"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label annotation type"
+msgid "Polygon"
+msgstr "Wielokąt"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label annotation type"
+msgid "Perimeter"
+msgstr "Obwód"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label annotation type"
+msgid "Polyline"
+msgstr "Łamana"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label annotation type"
+msgid "Highlight"
+msgstr "Wyróżnienie"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label annotation type"
+msgid "Drawing"
+msgstr "Rysunek odręczny"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label annotation type"
+msgid "Stamp"
+msgstr "Pieczątka"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@action:button"
+msgid "Note"
+msgstr "Notatka"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Add a note: click the place on the page"
+msgstr "Dodaj notatkę: kliknij miejsce na stronie"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Delete the chosen comment"
+msgstr "Usuń wybrany komentarz"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info:tooltip page number"
+msgid "Page %1"
+msgstr "Strona %1"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info"
+msgid "No comments. Add a note with the button above."
+msgstr "Brak komentarzy. Dodaj notatkę przyciskiem powyżej."
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Delete the comment \"%1\"?"
+msgstr "Usunąć komentarz „%1”?"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "Delete Comment"
+msgstr "Usuń komentarz"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "Note"
+msgstr "Notatka"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label:textbox"
+msgid "Text of the note:"
+msgstr "Tekst notatki:"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@item:inlistbox drawing background"
+msgid "Light"
+msgstr "Jasne"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@item:inlistbox drawing background"
+msgid "Dark"
+msgstr "Ciemne"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@item:inlistbox drawing background"
+msgid "Black and white"
+msgstr "Czarno-białe"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info"
+msgid "<filename>%1</filename> has comments that are not saved in the file."
+msgstr "<filename>%1</filename> ma komentarze, które nie są zapisane w pliku."
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "Unsaved Comments"
+msgstr "Niezapisane komentarze"

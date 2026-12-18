@@ -57,6 +57,11 @@ find_package(Qt6 ${QT_MIN_VERSION} CONFIG REQUIRED COMPONENTS
     Gui
     DBus
 )
+# PDF pages in file tabs are drawn by PDFium through Qt PDF.
+find_package(Qt6Pdf ${QT_MIN_VERSION} CONFIG REQUIRED)
+# Vector lines and measure dictionaries of PDF pages (for measuring) come from MuPDF.
+find_library(MUPDF_LIBRARY NAMES mupdf REQUIRED)
+find_path(MUPDF_INCLUDE_DIR mupdf/fitz.h REQUIRED)
 
 if (Qt6Gui_VERSION VERSION_GREATER_EQUAL "6.10.0")
     find_package(Qt6GuiPrivate ${REQUIRED_QT_VERSION} REQUIRED NO_MODULE)
@@ -127,7 +132,7 @@ set_package_properties(KF6Baloo PROPERTIES DESCRIPTION "Baloo Core libraries"
                        PURPOSE "For adding desktop-wide search and tagging support to dolphin"
                       )
 
-find_package(KF6BalooWidgets ${RELEASE_SERVICE_VERSION})
+find_package(KF6BalooWidgets 25.04)
 set_package_properties(KF6BalooWidgets PROPERTIES DESCRIPTION "Baloos Widgets"
                        URL "https://www.kde.org"
                        TYPE OPTIONAL
@@ -223,7 +228,24 @@ ecm_qt_install_logging_categories(
         DESTINATION ${KDE_INSTALL_LOGGINGCATEGORIESDIR}
         )
 
-ki18n_install(po)
+# Translations added in Dolphin ARMA live in po-arma/<lang>.po and are merged
+# here into the files of KDE, so that updating Dolphin replaces po/ untouched.
+set(DOLPHIN_ARMA_PO_DIR ${CMAKE_BINARY_DIR}/po-merged)
+file(REMOVE_RECURSE ${DOLPHIN_ARMA_PO_DIR})
+file(COPY ${CMAKE_SOURCE_DIR}/po/ DESTINATION ${DOLPHIN_ARMA_PO_DIR})
+find_program(MSGCAT_EXECUTABLE msgcat REQUIRED)
+file(GLOB DOLPHIN_ARMA_PO_FILES ${CMAKE_SOURCE_DIR}/po-arma/*.po)
+foreach(arma_po ${DOLPHIN_ARMA_PO_FILES})
+    get_filename_component(arma_lang ${arma_po} NAME_WE)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${arma_po})
+    execute_process(COMMAND ${MSGCAT_EXECUTABLE} --use-first ${arma_po} ${CMAKE_SOURCE_DIR}/po/${arma_lang}/dolphin.po
+                            -o ${DOLPHIN_ARMA_PO_DIR}/${arma_lang}/dolphin.po
+                    RESULT_VARIABLE arma_po_result)
+    if(NOT arma_po_result EQUAL 0)
+        message(FATAL_ERROR "Merging ${arma_po} failed")
+    endif()
+endforeach()
+ki18n_install(${DOLPHIN_ARMA_PO_DIR})
 if(KF6DocTools_FOUND)
     kdoctools_install(po)
 endif()

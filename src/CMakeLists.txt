@@ -296,6 +296,25 @@ target_sources(dolphinstatic PRIVATE
     dolphinplacesmodelsingleton.cpp
     dolphinrecenttabsmenu.cpp
     dolphintabpage.cpp
+    dolphinfileviewer.cpp
+    sheet/cad/caddocument.cpp
+    sheet/cad/cadgeometry.cpp
+    sheet/cad/cadrenderer.cpp
+    sheet/cad/cadscene.cpp
+    sheet/cad/dxfparser.cpp
+    sheet/cad/dxfreader.cpp
+    sheet/measure.cpp
+    sheet/mupdfstructure.cpp
+    sheet/pdfsheetdocument.cpp
+    sheet/sheettools.cpp
+    sheet/snap.cpp
+    sheet/sheetcomments.cpp
+    sheet/sheetlayers.cpp
+    sheet/sheetlayout.cpp
+    sheet/sheetrenderer.cpp
+    sheet/sheetthumbnails.cpp
+    sheet/sheetview.cpp
+    sheet/sheetviewer.cpp
     dolphintabwidget.cpp
     dolphinurlnavigator.cpp
     dolphinurlnavigatorscontroller.cpp
@@ -334,6 +353,7 @@ target_sources(dolphinstatic PRIVATE
     settings/settingspagebase.cpp
     settings/servicemodel.cpp
     settings/trash/trashsettingspage.cpp
+    settings/filetabs/filetabssettingspage.cpp
     settings/viewmodes/dolphinfontrequester.cpp
     settings/viewmodes/viewsettingspage.cpp
     settings/viewmodes/viewmodesettings.cpp
@@ -403,6 +423,7 @@ target_sources(dolphinstatic PRIVATE
     settings/settingspagebase.h
     settings/servicemodel.h
     settings/trash/trashsettingspage.h
+    settings/filetabs/filetabssettingspage.h
     settings/viewmodes/dolphinfontrequester.h
     settings/viewmodes/viewsettingspage.h
     settings/viewmodes/viewmodesettings.h
@@ -480,6 +501,9 @@ target_link_libraries(dolphinstatic
     KF6::DBusAddons
     KF6::Notifications
     KF6::BookmarksWidgets
+    Qt6::Pdf
+    Qt6::Concurrent
+    ${MUPDF_LIBRARY}
 )
 
 if(HAVE_PACKAGEKIT)

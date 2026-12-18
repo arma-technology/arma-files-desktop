@@ -294,6 +294,11 @@ Q_SIGNALS:
      */
     void activeTabRequested(const QUrl &url);
 
+    /**
+     * Requests to show the file @p url inside Dolphin in a new tab.
+     */
+    void fileViewRequested(const QUrl &url, const QString &mimeType);
+
 private Q_SLOTS:
     /**
      * Updates the number of items (= number of files + number of

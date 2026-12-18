@@ -37,6 +37,10 @@ class DiskSpaceUsageMenu;
 class DolphinBookmarkHandler;
 class DolphinViewActionHandler;
 class DolphinSettingsDialog;
+class DolphinActionLock;
+class QDockWidget;
+class QVariantAnimation;
+class DolphinFileViewer;
 class DolphinViewContainer;
 class DolphinRemoteEncoding;
 class DolphinTabWidget;
@@ -61,6 +65,10 @@ class CommandLauncherJob;
 namespace SelectionMode
 {
 class ActionTextHelper;
+}
+namespace KParts
+{
+class ReadOnlyPart;
 }
 
 /**
@@ -144,6 +152,9 @@ public:
     void slotDoubleClickViewBackground(Qt::MouseButton button);
 
 public Q_SLOTS:
+    /** Shows @p url in a new tab, or opens it externally if Dolphin cannot. */
+    void openFileTab(const QUrl &url, const QString &mimeType);
+
     /**
      * Opens each directory in \p dirs in a separate tab. If \a splitView is set,
      * 2 directories are collected within one tab.
@@ -616,6 +627,29 @@ private Q_SLOTS:
     void updateWindowTitle();
 
     /**
+     * Merges the menus and toolbars of the viewer shown in the current tab
+     * and disables actions that only make sense for a folder.
+     */
+    void slotCurrentFileViewerChanged(DolphinFileViewer *viewer);
+
+
+    /**
+     * Shows @p panel (page pictures) in the dock of "Places" instead of the
+     * places, or brings the places back if @p panel is nullptr.
+     */
+    void showFileSidePanel(QWidget *panel);
+    void animateDockWidth(QDockWidget *dock, int width);
+
+    /**
+     * Gives "Places" back its width while the page panel is shown, so that
+     * the layout can be saved. @return The narrow width to go back to, or 0.
+     */
+    int restorePlacesWidth();
+
+    /** Brings back the width of "Places" after a run that ended in a file tab. */
+    void repairPlacesWidth();
+
+    /**
      * This slot is called when the user requested to unmount a removable media
      * from the places menu
      */
@@ -774,6 +808,12 @@ private:
 
     KNewFileMenu *m_newFileMenu;
     DolphinTabWidget *m_tabWidget;
+    QPointer<KParts::ReadOnlyPart> m_mergedPart;
+    QPointer<DolphinFileViewer> m_currentFileViewer;
+    QPointer<QVariantAnimation> m_sidePanelAnimation;
+    /** Width of "Places" while the narrower page panel is shown, else 0. */
+    int m_placesWidth = 0;
+    DolphinActionLock *m_fileViewerActionLock;
     DolphinViewContainer *m_activeViewContainer;
 
     DolphinViewActionHandler *m_actionHandler;

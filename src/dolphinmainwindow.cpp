@@ -11,6 +11,7 @@
 #include "admin/workerintegration.h"
 #include "dolphin_generalsettings.h"
 #include "dolphinbookmarkhandler.h"
+#include "dolphinfileviewer.h"
 #include "dolphincontextmenu.h"
 #include "dolphindockwidget.h"
 #include "dolphinmainwindowadaptor.h"
@@ -52,6 +53,8 @@
 #include <KIO/JobUiDelegateFactory>
 #include <KIO/OpenFileManagerWindowJob>
 #include <KIO/OpenUrlJob>
+#include <KParts/ReadOnlyPart>
+#include <KXMLGUIFactory>
 #include <KJobWidgets>
 #include <KLocalizedString>
 #include <KMessageBox>
@@ -76,6 +79,7 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QVariantAnimation>
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDialog>
@@ -172,8 +176,12 @@ DolphinMainWindow::DolphinMainWindow()
 
     auto *navigatorsWidgetAction = new DolphinNavigatorsWidgetAction(this);
     actionCollection()->addAction(QStringLiteral("url_navigators"), navigatorsWidgetAction);
+    m_fileViewerActionLock = new DolphinActionLock(this);
     m_tabWidget = new DolphinTabWidget(navigatorsWidgetAction, this);
     m_tabWidget->setObjectName("tabWidget");
+    connect(m_tabWidget, &DolphinTabWidget::currentFileViewerChanged, this, &DolphinMainWindow::slotCurrentFileViewerChanged);
+    // After the window layout and the session are restored.
+    QTimer::singleShot(0, this, &DolphinMainWindow::repairPlacesWidth);
     connect(m_tabWidget, &DolphinTabWidget::activeViewChanged, this, &DolphinMainWindow::activeViewChanged);
     connect(m_tabWidget, &DolphinTabWidget::tabCountChanged, this, &DolphinMainWindow::tabCountChanged);
     connect(m_tabWidget, &DolphinTabWidget::currentUrlChanged, this, &DolphinMainWindow::updateWindowTitle);
@@ -451,7 +459,9 @@ void DolphinMainWindow::updateHistory()
     if (backAction) {
         backAction->setToolTip(i18nc("@info", "Go back"));
         backAction->setWhatsThis(i18nc("@info:whatsthis go back", "Return to the previously viewed folder."));
-        backAction->setEnabled(index < urlNavigator->historySize() - 1);
+        // In a file tab "Back" closes the tab, see goBack().
+        const bool inFileTab = m_tabWidget->currentTabPage() && m_tabWidget->currentTabPage()->fileViewer();
+        backAction->setEnabled(inFileTab || index < urlNavigator->historySize() - 1);
     }
 
     QAction *forwardAction = actionCollection()->action(KStandardAction::name(KStandardAction::Forward));
@@ -633,6 +643,12 @@ void DolphinMainWindow::showEvent(QShowEvent *event)
 
 void DolphinMainWindow::closeEvent(QCloseEvent *event)
 {
+    // Comments added in file tabs and not saved yet.
+    if (!m_tabWidget->confirmCloseFileTabs()) {
+        event->ignore();
+        return;
+    }
+
     // Find out if Dolphin is closed directly by the user or
     // by the session manager because the session is closed
     bool closedByUser = true;
@@ -736,6 +752,10 @@ void DolphinMainWindow::closeEvent(QCloseEvent *event)
         }
     }
 
+    // The narrow page panel must not be saved as the width of "Places" —
+    // neither in the session below nor in the window state saved on close.
+    restorePlacesWidth();
+
     if (m_sessionSaveTimer && (m_sessionSaveTimer->isActive() || m_sessionSaveWatcher->isRunning())) {
         const bool sessionSaveTimerActive = m_sessionSaveTimer->isActive();
 
@@ -768,7 +788,16 @@ void DolphinMainWindow::slotSaveSession()
         KConfigGui::setSessionConfig(QStringLiteral("dolphin"), QStringLiteral("dolphin"));
         KConfig *config = KConfigGui::sessionConfig();
         saveGlobalProperties(config);
-        savePropertiesInternal(config, 1);
+        {
+            // The layout is saved as it is without a file tab.
+            const int narrow = restorePlacesWidth();
+            savePropertiesInternal(config, 1);
+            if (narrow > 0) {
+                if (auto placesDock = findChild<DolphinDockWidget *>(QStringLiteral("placesDock"))) {
+                    resizeDocks({placesDock}, {narrow}, Qt::Horizontal);
+                }
+            }
+        }
         KConfigGroup group = config->group(QStringLiteral("Number"));
         group.writeEntry("NumberOfWindows", 1); // Makes session restore aware that there is a window to restore.
 
@@ -794,6 +823,7 @@ void DolphinMainWindow::setSessionAutoSaveEnabled(bool enable)
         connect(m_tabWidget, &DolphinTabWidget::urlChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
         connect(m_tabWidget, &DolphinTabWidget::tabCountChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
         connect(m_tabWidget, &DolphinTabWidget::activeViewChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
+        connect(m_tabWidget, &DolphinTabWidget::currentFileViewerChanged, m_sessionSaveTimer, qOverload<>(&QTimer::start), Qt::UniqueConnection);
     } else if (m_sessionSaveTimer) {
         m_sessionSaveTimer->stop();
         m_sessionSaveWatcher->disconnect();
@@ -1256,6 +1286,12 @@ void DolphinMainWindow::slotPlacesPanelVisibilityChanged(bool visible)
 
 void DolphinMainWindow::goBack()
 {
+    // "Back" in a file tab returns to the tab the file was opened from.
+    if (m_tabWidget->currentTabPage()->fileViewer()) {
+        m_tabWidget->closeTab();
+        return;
+    }
+
     DolphinUrlNavigator *urlNavigator = m_activeViewContainer->urlNavigatorInternalWithHistory();
     urlNavigator->goBack();
 
@@ -1727,7 +1763,11 @@ void DolphinMainWindow::tabCountChanged(int count)
 
 void DolphinMainWindow::updateWindowTitle()
 {
-    const QString newTitle = m_activeViewContainer->captionWindowTitle();
+    QString newTitle = m_activeViewContainer->captionWindowTitle();
+    if (m_currentFileViewer) {
+        // A file tab shows the file, so the title names it.
+        newTitle = m_currentFileViewer->url().fileName();
+    }
     if (windowTitle() != newTitle) {
         setWindowTitle(newTitle);
     }
@@ -2760,6 +2800,220 @@ void DolphinMainWindow::clearStatusBar()
     m_activeViewContainer->statusBar()->resetToDefaultText();
 }
 
+void DolphinMainWindow::openFileTab(const QUrl &url, const QString &mimeType)
+{
+    if (m_tabWidget->openFileTab(url, mimeType)) {
+        return;
+    }
+    auto job = new KIO::OpenUrlJob(url, mimeType);
+    job->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, this));
+    job->start();
+}
+
+void DolphinMainWindow::slotCurrentFileViewerChanged(DolphinFileViewer *viewer)
+{
+    if (viewer == m_currentFileViewer) {
+        return;
+    }
+    if (m_currentFileViewer) {
+        disconnect(m_currentFileViewer, &DolphinFileViewer::sidePanelChanged, this, nullptr);
+    }
+    m_currentFileViewer = viewer;
+    if (viewer) {
+        // A drawing loads in the background; its panel comes later.
+        connect(viewer, &DolphinFileViewer::sidePanelChanged, this, [this, viewer]() {
+            if (viewer == m_currentFileViewer) {
+                showFileSidePanel(viewer->sidePanel());
+            }
+        });
+    }
+
+    if (m_mergedPart) {
+        guiFactory()->removeClient(m_mergedPart);
+        m_mergedPart = nullptr;
+    }
+    m_fileViewerActionLock->unlock();
+    updateHistory();
+    updateWindowTitle();
+    showFileSidePanel(viewer ? viewer->sidePanel() : nullptr);
+    if (!viewer) {
+        return;
+    }
+
+    KParts::ReadOnlyPart *part = viewer->part();
+    if (part) {
+        guiFactory()->addClient(part);
+        m_mergedPart = part;
+    }
+
+    // Actions working on the selected items or the folder of the hidden view.
+    // Leaving them enabled would e.g. let Ctrl+A followed by Delete trash files
+    // the user cannot see.
+    static const QStringList folderActions = {
+        QStringLiteral("edit_cut"),
+        QStringLiteral("edit_copy"),
+        QStringLiteral("edit_paste"),
+        QStringLiteral("edit_select_all"),
+        QStringLiteral("invert_selection"),
+        QStringLiteral("toggle_selection_mode"),
+        QStringLiteral("renamefile"),
+        QStringLiteral("movetotrash"),
+        QStringLiteral("deletefile"),
+        QStringLiteral("delete_shortcut"),
+        QStringLiteral("duplicate"),
+        QStringLiteral("properties"),
+        QStringLiteral("copy_location"),
+        QStringLiteral("create_dir"),
+        QStringLiteral("create_file"),
+        QStringLiteral("new_menu"),
+        QStringLiteral("compare_files"),
+        QStringLiteral("show_target"),
+        QStringLiteral("open_in_new_tab"),
+        QStringLiteral("open_in_new_tabs"),
+        QStringLiteral("open_in_new_window"),
+        QStringLiteral("open_in_split_view"),
+        QStringLiteral("show_filter_bar"),
+        QStringLiteral("toggle_filter"),
+        QStringLiteral("toggle_search"),
+        QStringLiteral("edit_find"),
+        QStringLiteral("split_view"),
+        QStringLiteral("split_view_menu"),
+        QStringLiteral("split_stash"),
+        QStringLiteral("popout_split_view"),
+        QStringLiteral("copy_to_inactive_split_view"),
+        QStringLiteral("move_to_inactive_split_view"),
+        QStringLiteral("view_zoom_in"),
+        QStringLiteral("view_zoom_out"),
+        QStringLiteral("view_zoom_reset"),
+        QStringLiteral("view_redisplay"),
+        QStringLiteral("view_properties"),
+        QStringLiteral("go_forward"),
+    };
+
+    // Shortcuts of the viewer win over Dolphin's.
+    QSet<QKeySequence> partShortcuts;
+    const auto partActions = part ? part->actionCollection()->actions() : QList<QAction *>();
+    for (const QAction *action : partActions) {
+        for (const QKeySequence &shortcut : action->shortcuts()) {
+            partShortcuts.insert(shortcut);
+        }
+    }
+
+    QList<QAction *> locked;
+    const auto actions = actionCollection()->actions();
+    for (QAction *action : actions) {
+        bool lock = folderActions.contains(action->objectName());
+        const auto shortcuts = action->shortcuts();
+        for (const QKeySequence &shortcut : shortcuts) {
+            lock = lock || partShortcuts.contains(shortcut);
+        }
+        // Back closes the file tab, see goBack().
+        if (lock && action->objectName() != QLatin1String("go_back")) {
+            locked.append(action);
+        }
+    }
+    m_fileViewerActionLock->lock(locked);
+}
+
+void DolphinMainWindow::showFileSidePanel(QWidget *panel)
+{
+    // The page panel takes the place of "Places" inside its dock. Hiding the
+    // dock instead would be saved as part of the window layout right away.
+    auto placesDock = findChild<DolphinDockWidget *>(QStringLiteral("placesDock"));
+    // Setting the same widget again would resize the dock to its size hint.
+    if (!placesDock || placesDock->widget() == panel || (!panel && placesDock->widget() == m_placesPanel)) {
+        return;
+    }
+    if (m_sidePanelAnimation) {
+        m_sidePanelAnimation->stop();
+    }
+
+    QWidget *shown = placesDock->widget();
+    if (shown != m_placesPanel) {
+        shown->hide();
+        shown->setParent(nullptr); // the viewer owns it
+    }
+
+    if (!panel) {
+        placesDock->setWidget(m_placesPanel);
+        m_placesPanel->show();
+        placesDock->setWindowTitle(i18nc("@title:window", "Places"));
+        // Back to the width "Places" had.
+        if (m_placesWidth > 0) {
+            animateDockWidth(placesDock, m_placesWidth);
+            m_placesWidth = 0;
+            KSharedConfig::openStateConfig()->group(QStringLiteral("FileTabs")).deleteEntry("PlacesWidth");
+        }
+        return;
+    }
+
+    if (shown == m_placesPanel) {
+        // QDockWidget::setWidget() does not delete the previous widget.
+        m_placesPanel->hide();
+        m_placesPanel->setParent(this);
+        // Kept in the state config too: if Dolphin ends (or crashes) while
+        // the narrow panel is shown, the next start brings the width back.
+        KConfigGroup group = KSharedConfig::openStateConfig()->group(QStringLiteral("FileTabs"));
+        m_placesWidth = group.readEntry("PlacesWidth", placesDock->width());
+        group.writeEntry("PlacesWidth", m_placesWidth);
+        group.sync();
+    }
+    placesDock->setWidget(panel);
+    placesDock->setWindowTitle(i18nc("@title:window", "Pages"));
+    panel->show();
+    // Page pictures need less room than "Places": the document gets the rest.
+    animateDockWidth(placesDock, panel->sizeHint().width());
+}
+
+int DolphinMainWindow::restorePlacesWidth()
+{
+    auto placesDock = findChild<DolphinDockWidget *>(QStringLiteral("placesDock"));
+    if (m_placesWidth <= 0 || !placesDock) {
+        return 0;
+    }
+    if (m_sidePanelAnimation) {
+        m_sidePanelAnimation->stop();
+    }
+    const int narrow = placesDock->width();
+    resizeDocks({placesDock}, {m_placesWidth}, Qt::Horizontal);
+    return narrow;
+}
+
+void DolphinMainWindow::repairPlacesWidth()
+{
+    // A width remembered by a previous run that ended with a file tab.
+    KConfigGroup group = KSharedConfig::openStateConfig()->group(QStringLiteral("FileTabs"));
+    const int width = group.readEntry("PlacesWidth", 0);
+    auto placesDock = findChild<DolphinDockWidget *>(QStringLiteral("placesDock"));
+    if (width <= 0 || !placesDock || m_placesWidth > 0) {
+        return;
+    }
+    resizeDocks({placesDock}, {width}, Qt::Horizontal);
+    group.deleteEntry("PlacesWidth");
+    group.sync();
+}
+
+void DolphinMainWindow::animateDockWidth(QDockWidget *dock, int width)
+{
+    const int duration = qRound(200 * GlobalConfig::animationDurationFactor());
+    if (!dock->isVisible() || duration <= 0) {
+        resizeDocks({dock}, {width}, Qt::Horizontal);
+        return;
+    }
+    auto animation = new QVariantAnimation(this);
+    animation->setDuration(duration);
+    animation->setEasingCurve(QEasingCurve::OutCubic);
+    animation->setStartValue(dock->width());
+    animation->setEndValue(width);
+    connect(animation, &QVariantAnimation::valueChanged, this, [this, dock = QPointer<QDockWidget>(dock)](const QVariant &value) {
+        if (dock) {
+            resizeDocks({dock}, {value.toInt()}, Qt::Horizontal);
+        }
+    });
+    m_sidePanelAnimation = animation;
+    animation->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
 void DolphinMainWindow::connectViewSignals(DolphinViewContainer *container)
 {
     connect(container, &DolphinViewContainer::showFilterBarChanged, this, &DolphinMainWindow::updateFilterBarAction);
@@ -2769,6 +3023,7 @@ void DolphinMainWindow::connectViewSignals(DolphinViewContainer *container)
     connect(container, &DolphinViewContainer::captionChanged, this, &DolphinMainWindow::updateWindowTitle);
     connect(container, &DolphinViewContainer::tabRequested, this, &DolphinMainWindow::openNewTab);
     connect(container, &DolphinViewContainer::activeTabRequested, this, &DolphinMainWindow::openNewTabAndActivate);
+    connect(container, &DolphinViewContainer::fileViewRequested, this, &DolphinMainWindow::openFileTab);
 
     // Make the toggled state of the selection mode actions visually follow the selection mode state of the view.
     auto toggleSelectionModeAction = actionCollection()->action(QStringLiteral("toggle_selection_mode"));

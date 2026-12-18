@@ -6,6 +6,8 @@
 
 #include "dolphinsettingsdialog.h"
 
+#include "filetabs/filetabssettingspage.h"
+
 #include "config-dolphin.h"
 #include "contextmenu/contextmenusettingspage.h"
 #include "dolphin_generalsettings.h"
@@ -71,6 +73,12 @@ DolphinSettingsDialog::DolphinSettingsDialog(const QUrl &url, QWidget *parent, K
     contextMenuSettingsFrame->setIcon(QIcon::fromTheme(QStringLiteral("preferences-desktop-menu-edit")));
     connect(contextMenuSettingsPage, &ContextMenuSettingsPage::changed, this, &DolphinSettingsDialog::enableApply);
 
+    // Files opened in tabs
+    auto fileTabsSettingsPage = new FileTabsSettingsPage(this);
+    KPageWidgetItem *fileTabsSettingsFrame = addPage(fileTabsSettingsPage, i18nc("@title:group", "Files in Tabs"));
+    fileTabsSettingsFrame->setIcon(QIcon::fromTheme(QStringLiteral("tab-new")));
+    connect(fileTabsSettingsPage, &FileTabsSettingsPage::changed, this, &DolphinSettingsDialog::enableApply);
+
     // Trash
     SettingsPageBase *trashSettingsPage = nullptr;
 #ifndef Q_OS_WIN
@@ -96,6 +104,7 @@ DolphinSettingsDialog::DolphinSettingsDialog(const QUrl &url, QWidget *parent, K
     m_pages.append(interfaceSettingsPage);
     m_pages.append(viewSettingsPage);
     m_pages.append(contextMenuSettingsPage);
+    m_pages.append(fileTabsSettingsPage);
     if (trashSettingsPage) {
         m_pages.append(trashSettingsPage);
     }

@@ -6,6 +6,8 @@
 
 #include "dolphintabwidget.h"
 
+#include "dolphinfileviewer.h"
+
 #include "dolphin_generalsettings.h"
 #include "dolphintabbar.h"
 #include "dolphinviewcontainer.h"
@@ -20,6 +22,7 @@
 #include <kio/global.h>
 
 #include <QApplication>
+#include <QMimeDatabase>
 #include <QDropEvent>
 #include <QStackedWidget>
 
@@ -192,6 +195,17 @@ DolphinTabPage *DolphinTabWidget::openNewTab(const QUrl &primaryUrl, const QUrl 
     connect(tabPage->activeViewContainer(), &DolphinViewContainer::captionChanged, this, [this, tabPage]() {
         updateTabName(indexOf(tabPage));
     });
+    connect(tabPage, &DolphinTabPage::fileViewerChanged, this, [this, tabPage]() {
+        const int index = indexOf(tabPage);
+        if (index < 0) {
+            return; // still being restored
+        }
+        updateTabName(index);
+        tabBar()->setTabIcon(index, tabIcon(tabPage));
+        if (tabPage == currentTabPage()) {
+            Q_EMIT currentFileViewerChanged(tabPage->fileViewer());
+        }
+    });
 
     if (position == NewTabPosition::FollowSetting) {
         if (GeneralSettings::openNewTabAfterLastTab()) {
@@ -297,6 +311,48 @@ void DolphinTabWidget::openFiles(const QList<QUrl> &files, bool splitView)
     }
 }
 
+bool DolphinTabWidget::confirmCloseFileTabs()
+{
+    for (int i = 0; i < count(); ++i) {
+        if (DolphinFileViewer *viewer = tabPageAt(i)->fileViewer()) {
+            setCurrentIndex(i);
+            if (!viewer->confirmClose()) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool DolphinTabWidget::openFileTab(const QUrl &url, const QString &mimeType)
+{
+    for (int i = 0; i < count(); ++i) {
+        DolphinFileViewer *viewer = tabPageAt(i)->fileViewer();
+        if (viewer && viewer->url() == url) {
+            setCurrentIndex(i);
+            return true;
+        }
+    }
+
+    DolphinTabPage *sourcePage = currentTabPage();
+    const QUrl folderUrl = url.adjusted(QUrl::RemoveFilename);
+    DolphinTabPage *tabPage = openNewTab(folderUrl, QUrl(), NewTabPosition::AfterCurrent);
+    if (!tabPage->openFileViewer(url, mimeType)) {
+        removeTab(indexOf(tabPage));
+        tabPage->deleteLater();
+        return false;
+    }
+    m_fileTabSources.insert(tabPage, sourcePage);
+    connect(tabPage, &QObject::destroyed, this, [this, tabPage]() {
+        m_fileTabSources.remove(tabPage);
+    });
+    updateTabName(indexOf(tabPage));
+    tabBar()->setTabIcon(indexOf(tabPage), tabIcon(tabPage));
+    tabBar()->setTabToolTip(indexOf(tabPage), url.toDisplayString(QUrl::PreferLocalFile));
+    setCurrentWidget(tabPage);
+    return true;
+}
+
 void DolphinTabWidget::closeTab()
 {
     closeTab(currentIndex());
@@ -308,16 +364,27 @@ void DolphinTabWidget::closeTab(const int index)
     Q_ASSERT(index < count());
 
     if (count() < 2) {
-        // Close Dolphin when closing the last tab.
+        // Close Dolphin when closing the last tab (it asks about unsaved comments).
         parentWidget()->close();
         return;
     }
 
     DolphinTabPage *tabPage = tabPageAt(index);
+    if (tabPage->fileViewer() && !tabPage->fileViewer()->confirmClose()) {
+        return;
+    }
     Q_EMIT rememberClosedTab(tabPage->activeViewContainer()->url(), tabPage->saveState());
+
+    // Closing a file tab returns to the tab it was opened from.
+    const QPointer<DolphinTabPage> sourcePage = m_fileTabSources.take(tabPage);
+    const bool wasCurrent = (index == currentIndex());
 
     removeTab(index);
     tabPage->deleteLater();
+
+    if (wasCurrent && sourcePage && indexOf(sourcePage) >= 0) {
+        setCurrentWidget(sourcePage);
+    }
 }
 
 void DolphinTabWidget::activateTab(const int index)
@@ -444,9 +511,7 @@ void DolphinTabWidget::tabUrlChanged(const QUrl &url)
         updateTabName(index);
         tabBar()->setTabToolTip(index, url.toDisplayString(QUrl::PreferLocalFile));
         if (tabBar()->isVisible()) {
-            // ensure the path url ends with a slash to have proper folder icon for remote folders
-            const QUrl pathUrl = QUrl(url.adjusted(QUrl::StripTrailingSlash).toString(QUrl::FullyEncoded).append("/"));
-            tabBar()->setTabIcon(index, QIcon::fromTheme(KIO::iconNameForUrl(pathUrl)));
+            tabBar()->setTabIcon(index, tabIcon(tabPageAt(index)));
         } else {
             // Mark as dirty, actually load once the tab bar actually gets shown
             tabBar()->setTabIcon(index, QIcon());
@@ -481,6 +546,7 @@ void DolphinTabWidget::currentTabChanged(int index)
     tabPage->connectNavigators(m_navigatorsWidget);
     m_navigatorsWidget->setSecondaryNavigatorVisible(tabPage->splitViewEnabled());
     m_lastViewedTab = tabPage;
+    Q_EMIT currentFileViewerChanged(tabPage->fileViewer());
 }
 
 void DolphinTabWidget::renameTab(int index, const QString &name)
@@ -498,9 +564,7 @@ void DolphinTabWidget::tabInserted(int index)
         for (int i = 0; i < count(); ++i) {
             const QUrl url = tabPageAt(i)->activeViewContainer()->url();
             if (tabBar()->tabIcon(i).isNull()) {
-                // ensure the path url ends with a slash to have proper folder icon for remote folders
-                const QUrl pathUrl = QUrl(url.adjusted(QUrl::StripTrailingSlash).toString(QUrl::FullyEncoded).append("/"));
-                tabBar()->setTabIcon(i, QIcon::fromTheme(KIO::iconNameForUrl(pathUrl)));
+                tabBar()->setTabIcon(i, tabIcon(tabPageAt(i)));
             }
             if (tabBar()->tabToolTip(i).isEmpty()) {
                 tabBar()->setTabToolTip(index, url.toDisplayString(QUrl::PreferLocalFile));
@@ -519,6 +583,17 @@ void DolphinTabWidget::tabRemoved(int index)
     m_lastViewedTab->setActive(true);
 }
 
+QIcon DolphinTabWidget::tabIcon(DolphinTabPage *tabPage) const
+{
+    if (DolphinFileViewer *viewer = tabPage->fileViewer()) {
+        return QIcon::fromTheme(QMimeDatabase().mimeTypeForName(viewer->mimeType()).iconName());
+    }
+    const QUrl url = tabPage->activeViewContainer()->url();
+    // ensure the path url ends with a slash to have proper folder icon for remote folders
+    const QUrl pathUrl = QUrl(url.adjusted(QUrl::StripTrailingSlash).toString(QUrl::FullyEncoded).append("/"));
+    return QIcon::fromTheme(KIO::iconNameForUrl(pathUrl));
+}
+
 QString DolphinTabWidget::tabName(DolphinTabPage *tabPage) const
 {
     if (!tabPage) {
@@ -526,7 +601,9 @@ QString DolphinTabWidget::tabName(DolphinTabPage *tabPage) const
     }
     // clang-format off
     QString name;
-    if (tabPage->splitViewEnabled()) {
+    if (tabPage->fileViewer()) {
+        name = tabPage->fileViewer()->url().fileName();
+    } else if (tabPage->splitViewEnabled()) {
         if (tabPage->primaryViewActive()) {
             // i18n: %1 is the primary view and %2 the secondary view. For left to right languages the primary view is on the left so we also want it to be on the
             // left in the tab name. In right to left languages the primary view would be on the right so the tab name should match.

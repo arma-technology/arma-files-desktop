@@ -1,0 +1,276 @@
+/*
+ * SPDX-FileCopyrightText: 2026 ARMA <files@arma-technology.pl>
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#include "dolphinfileviewer.h"
+
+#include "dolphin_generalsettings.h"
+#include "dolphindebug.h"
+#include "sheet/sheetdocument.h"
+#include "sheet/sheetviewer.h"
+
+#include <KApplicationTrader>
+#include <KIO/JobUiDelegateFactory>
+#include <KIO/OpenUrlJob>
+#include <KLocalizedString>
+#include <KMessageBox>
+#include <KParts/PartLoader>
+#include <KParts/ReadOnlyPart>
+
+#include <QAction>
+#include <QApplication>
+#include <QHBoxLayout>
+#include <QHash>
+#include <QLabel>
+#include <QMimeDatabase>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+namespace
+{
+/**
+ * Types shown by a KParts viewer. PDF (and later CAD) is drawn by our own
+ * sheet viewer; text files stay in Kate.
+ */
+bool isPartViewableMimeType(const QString &mimeType)
+{
+    return mimeType.startsWith(QLatin1String("image/")) && mimeType != QLatin1String("image/vnd.djvu");
+}
+
+QList<KPluginMetaData> partsFor(const QString &mimeType)
+{
+    QList<KPluginMetaData> parts = KParts::PartLoader::partsForMimeType(mimeType);
+    // Gwenview first; never Okular.
+    parts.removeIf([](const KPluginMetaData &data) {
+        return data.pluginId() == QLatin1String("okularpart");
+    });
+    std::stable_partition(parts.begin(), parts.end(), [](const KPluginMetaData &data) {
+        return data.pluginId() == QLatin1String("gvpart");
+    });
+    return parts;
+}
+}
+
+DolphinFileViewer::DolphinFileViewer(QWidget *parent)
+    : QWidget(parent)
+    , m_titleLabel(new QLabel(this))
+    , m_externalButton(new QToolButton(this))
+{
+    auto layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+
+    auto header = new QWidget(this);
+    auto headerLayout = new QHBoxLayout(header);
+    headerLayout->setContentsMargins(6, 2, 2, 2);
+
+    auto folderButton = new QToolButton(header);
+    folderButton->setIcon(QIcon::fromTheme(QStringLiteral("document-open-folder")));
+    folderButton->setToolTip(i18nc("@info:tooltip", "Show the folder containing this file"));
+    folderButton->setAutoRaise(true);
+    connect(folderButton, &QToolButton::clicked, this, &DolphinFileViewer::showFolderRequested);
+
+    m_titleLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+
+    m_externalButton->setAutoRaise(true);
+    m_externalButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    connect(m_externalButton, &QToolButton::clicked, this, &DolphinFileViewer::openExternally);
+
+    headerLayout->addWidget(folderButton);
+    headerLayout->addWidget(m_titleLabel, 1);
+    headerLayout->addWidget(m_externalButton);
+    layout->addWidget(header);
+    m_headerLayout = headerLayout;
+}
+
+DolphinFileViewer::~DolphinFileViewer()
+{
+    // The part owns its widget; delete it before our layout goes away.
+    delete m_part;
+    delete m_sheetViewer;
+}
+
+bool DolphinFileViewer::canOpen(const KFileItem &item)
+{
+    if (item.isNull() || item.isDir()) {
+        return false;
+    }
+    const QString mimeType = item.mimetype();
+    if (SheetDocument::supports(mimeType)) {
+        return item.targetUrl().isLocalFile();
+    }
+    if (!isPartViewableMimeType(mimeType)) {
+        return false;
+    }
+    static QHash<QString, bool> hasPart;
+    auto it = hasPart.constFind(mimeType);
+    if (it == hasPart.constEnd()) {
+        it = hasPart.insert(mimeType, !partsFor(mimeType).isEmpty());
+    }
+    return it.value();
+}
+
+bool DolphinFileViewer::opensInTab(const KFileItem &item)
+{
+    if (!canOpen(item)) {
+        return false;
+    }
+    const QString mimeType = item.mimetype();
+    if (mimeType == QLatin1String("application/pdf")) {
+        return GeneralSettings::openPdfInTab();
+    }
+    if (SheetDocument::isDrawing(mimeType)) {
+        return GeneralSettings::openDrawingsInTab();
+    }
+    if (mimeType.startsWith(QLatin1String("image/"))) {
+        return GeneralSettings::openImagesInTab();
+    }
+    return true;
+}
+
+bool DolphinFileViewer::openFile(const QUrl &url, const QString &mimeType)
+{
+    delete m_part;
+    delete m_sheetViewer;
+    delete m_sheetToolBar;
+
+    m_url = url;
+    m_mimeType = mimeType;
+    m_titleLabel->setText(url.fileName());
+
+    const KService::Ptr service = KApplicationTrader::preferredService(mimeType);
+    if (service) {
+        m_externalButton->setText(i18nc("@action:button %1 is an application name", "Open in %1", service->name()));
+        m_externalButton->setIcon(QIcon::fromTheme(service->icon()));
+    } else {
+        m_externalButton->setText(i18nc("@action:button", "Open With…"));
+        m_externalButton->setIcon(QIcon::fromTheme(QStringLiteral("document-open")));
+    }
+
+    if (SheetDocument::supports(mimeType)) {
+        m_sheetViewer = new SheetViewer(this);
+        connect(m_sheetViewer, &SheetViewer::loaded, this, [this](bool ok) {
+            if (!ok) {
+                return; // the viewer says why; "Open in…" stays at hand
+            }
+            m_sheetToolBar = m_sheetViewer->toolBar();
+            m_headerLayout->insertWidget(m_headerLayout->indexOf(m_externalButton), m_sheetToolBar);
+            if (hasFocus() || isAncestorOf(QApplication::focusWidget())) {
+                m_sheetViewer->setFocus();
+            }
+            Q_EMIT sidePanelChanged();
+        });
+        static_cast<QVBoxLayout *>(layout())->addWidget(m_sheetViewer, 1);
+        setFocusProxy(m_sheetViewer);
+        m_sheetViewer->openFile(url, mimeType);
+        return true;
+    }
+
+    for (const KPluginMetaData &data : partsFor(mimeType)) {
+        const auto result = KParts::PartLoader::instantiatePart<KParts::ReadOnlyPart>(data, this, this);
+        if (result) {
+            m_part = result.plugin;
+            break;
+        }
+        qCWarning(DolphinDebug) << "Cannot load part" << data.pluginId() << result.errorString;
+    }
+    if (!m_part) {
+        return false;
+    }
+    static_cast<QVBoxLayout *>(layout())->addWidget(m_part->widget(), 1);
+    setFocusProxy(m_part->widget());
+    return m_part->openUrl(url);
+}
+
+QUrl DolphinFileViewer::url() const
+{
+    return m_url;
+}
+
+QString DolphinFileViewer::mimeType() const
+{
+    return m_mimeType;
+}
+
+KParts::ReadOnlyPart *DolphinFileViewer::part() const
+{
+    return m_part;
+}
+
+QWidget *DolphinFileViewer::sidePanel() const
+{
+    return m_sheetViewer ? m_sheetViewer->sidePanel() : nullptr;
+}
+
+bool DolphinFileViewer::confirmClose()
+{
+    if (!m_sheetViewer || !m_sheetViewer->hasUnsavedChanges()) {
+        return true;
+    }
+    const auto answer = KMessageBox::warningTwoActionsCancel(this,
+                                                             xi18nc("@info", "<filename>%1</filename> has comments that are not saved in the file.", m_url.fileName()),
+                                                             i18nc("@title:window", "Unsaved Comments"),
+                                                             KStandardGuiItem::save(),
+                                                             KStandardGuiItem::discard());
+    if (answer == KMessageBox::PrimaryAction) {
+        return m_sheetViewer->save();
+    }
+    return answer == KMessageBox::SecondaryAction;
+}
+
+void DolphinFileViewer::openExternally()
+{
+    auto job = new KIO::OpenUrlJob(m_url, m_mimeType);
+    job->setUiDelegate(KIO::createDefaultJobUiDelegate(KJobUiDelegate::AutoHandlingEnabled, this));
+    job->start();
+}
+
+DolphinActionLock::DolphinActionLock(QObject *parent)
+    : QObject(parent)
+{
+}
+
+DolphinActionLock::~DolphinActionLock()
+{
+    unlock();
+}
+
+void DolphinActionLock::lock(const QList<QAction *> &actions)
+{
+    unlock();
+    m_entries.reserve(actions.size());
+    for (QAction *action : actions) {
+        const int index = m_entries.size();
+        m_entries.append({action, action->isEnabled(), {}});
+        m_entries[index].connection = connect(action, &QAction::enabledChanged, this, [this, index](bool enabled) {
+            if (m_changing) {
+                return;
+            }
+            Entry &entry = m_entries[index];
+            entry.wantedEnabled = enabled;
+            if (enabled && entry.action) {
+                m_changing = true;
+                entry.action->setEnabled(false);
+                m_changing = false;
+            }
+        });
+        m_changing = true;
+        action->setEnabled(false);
+        m_changing = false;
+    }
+}
+
+void DolphinActionLock::unlock()
+{
+    const QList<Entry> entries = std::exchange(m_entries, {});
+    for (const Entry &entry : entries) {
+        disconnect(entry.connection);
+        if (entry.action) {
+            entry.action->setEnabled(entry.wantedEnabled);
+        }
+    }
+}
+
+#include "moc_dolphinfileviewer.cpp"

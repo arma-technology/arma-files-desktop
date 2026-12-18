@@ -10,11 +10,13 @@
 #include "dolphinnavigatorswidgetaction.h"
 #include "dolphintabpage.h"
 
+#include <QHash>
 #include <QTabWidget>
 #include <QUrl>
 
 #include <optional>
 
+class DolphinFileViewer;
 class DolphinViewContainer;
 class KConfigGroup;
 
@@ -116,6 +118,13 @@ Q_SIGNALS:
      */
     void urlChanged(const QUrl &url);
 
+    /**
+     * Is emitted when the embedded file viewer of the current tab changes,
+     * either because another tab got active or because a viewer was opened
+     * or closed. @p viewer is nullptr when the current tab shows a folder.
+     */
+    void currentFileViewerChanged(DolphinFileViewer *viewer);
+
 public Q_SLOTS:
     /**
      * Opens a new view with the current URL that is part of a tab and activates
@@ -151,6 +160,17 @@ public Q_SLOTS:
      * \pre \a files must contain at least one url.
      */
     void openFiles(const QList<QUrl> &files, bool splitView);
+
+    /**
+     * Shows the file @p url in a new tab next to the current one. Closing
+     * that tab returns to the current tab. If the file is already shown in
+     * a tab, that tab gets activated.
+     * @return False if Dolphin cannot show the file itself.
+     */
+    bool openFileTab(const QUrl &url, const QString &mimeType);
+
+    /** Asks about unsaved comments of file tabs; false if closing is cancelled. */
+    bool confirmCloseFileTabs();
 
     /**
      * Closes the currently active tab.
@@ -246,6 +266,7 @@ private:
      * @return The name of the tab page
      */
     QString tabName(DolphinTabPage *tabPage) const;
+    QIcon tabIcon(DolphinTabPage *tabPage) const;
 
     struct ViewIndex {
         const int tabIndex;
@@ -287,6 +308,8 @@ private:
 private:
     QPointer<DolphinTabPage> m_lastViewedTab;
     QPointer<DolphinNavigatorsWidgetAction> m_navigatorsWidget;
+    /** Tab to return to when a file tab is closed. */
+    QHash<DolphinTabPage *, QPointer<DolphinTabPage>> m_fileTabSources;
 };
 
 #endif

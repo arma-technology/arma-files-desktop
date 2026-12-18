@@ -8,6 +8,7 @@
 
 #include "dolphin_contextmenusettings.h"
 #include "dolphin_generalsettings.h"
+#include "dolphinfileviewer.h"
 #include "dolphinmainwindow.h"
 #include "dolphinnewfilemenu.h"
 #include "dolphinplacesmodelsingleton.h"
@@ -278,6 +279,14 @@ void DolphinContextMenu::addItemContextMenu()
 
             addSeparator();
         } else {
+            // Dolphin shows the file itself; "Open With" below opens it outside.
+            if (DolphinFileViewer::canOpen(m_fileInfo)) {
+                const KFileItem item = m_fileInfo;
+                QAction *openInTab = addAction(QIcon::fromTheme(QStringLiteral("tab-new")), i18nc("@action:inmenu", "Open in Tab"));
+                connect(openInTab, &QAction::triggered, m_mainWindow, [mainWindow = m_mainWindow, item]() {
+                    mainWindow->openFileTab(item.targetUrl(), item.mimetype());
+                });
+            }
             // Insert 'Open With" entries
             addOpenWithActions();
         }
