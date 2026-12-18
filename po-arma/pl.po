@@ -809,3 +809,135 @@ msgstr "<filename>%1</filename> ma komentarze, które nie są zapisane w pliku."
 msgctxt "@title:window"
 msgid "Unsaved Comments"
 msgstr "Niezapisane komentarze"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "Photo"
+msgstr "Zdjęcie"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label:textbox"
+msgid "Description (optional):"
+msgstr "Opis (nieobowiązkowy):"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The picture could not be added."
+msgstr "Nie udało się dodać zdjęcia."
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label annotation type"
+msgid "Photo"
+msgstr "Zdjęcie"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@item:inlistbox colour"
+msgid "Red"
+msgstr "Czerwony"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@item:inlistbox colour"
+msgid "Orange"
+msgstr "Pomarańczowy"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@item:inlistbox colour"
+msgid "Green"
+msgstr "Zielony"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@item:inlistbox colour"
+msgid "Blue"
+msgstr "Niebieski"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Outline an area: click two corners"
+msgstr "Zakreśl obszar: kliknij dwa narożniki"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Pin a photo: choose the picture, then click the place"
+msgstr "Przypnij zdjęcie: wybierz obraz, potem kliknij miejsce"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Reply to the chosen comment"
+msgstr "Odpowiedz na wybrany komentarz"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Mark the chosen comment done (or not)"
+msgstr "Oznacz wybrany komentarz jako załatwiony (albo zdejmij oznaczenie)"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Move the chosen comment: click its new place"
+msgstr "Przenieś wybrany komentarz: kliknij nowe miejsce"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info"
+msgid "No comments. Add one with the buttons above."
+msgstr "Brak komentarzy. Dodaj je przyciskami powyżej."
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "Reply"
+msgstr "Odpowiedź"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label:textbox"
+msgid "Reply:"
+msgstr "Odpowiedź:"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "Choose a Photo"
+msgstr "Wybierz zdjęcie"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@item:inlistbox file filter"
+msgid "Pictures (%1)"
+msgstr "Obrazy (%1)"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "Outline"
+msgstr "Zakreślenie"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info:placeholder"
+msgid "optional"
+msgstr "nieobowiązkowy"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label:listbox"
+msgid "Colour:"
+msgstr "Kolor:"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@label:textbox"
+msgid "Text:"
+msgstr "Tekst:"
