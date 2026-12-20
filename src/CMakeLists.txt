@@ -312,6 +312,7 @@ target_sources(dolphinstatic PRIVATE
     sheet/mupdfstructure.cpp
     sheet/pdfsheetdocument.cpp
     sheet/sheettools.cpp
+    sheet/touchscroll.cpp
     sheet/snap.cpp
     sheet/sheetcomments.cpp
     sheet/sheetlayers.cpp

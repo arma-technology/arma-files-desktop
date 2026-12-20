@@ -10,10 +10,13 @@
 #include "sheetlayout.h"
 
 #include <QAbstractScrollArea>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QImage>
 #include <QTimer>
 
+class QToolButton;
+class QTouchEvent;
 class SheetDocument;
 class SheetRenderer;
 class SheetView;
@@ -29,6 +32,10 @@ public:
 /**
  * A tool using the mouse on the pages (measuring). Dragging still pans the
  * view; a click without movement goes to the tool.
+ *
+ * With a finger (touch screen) the tool gets the same calls: hover() follows
+ * an aim that the finger moves like a touchpad pointer, so the finger does not
+ * cover the point, and click() comes from the "Place here" button.
  */
 class SheetTool : public SheetOverlay
 {
@@ -37,6 +44,11 @@ public:
     virtual void click(QPointF position, Qt::KeyboardModifiers modifiers) = 0;
     virtual void leave()
     {
+    }
+    /** The tool is now used with a finger (true) or with the mouse (false): hints change. */
+    virtual void touchChanged(bool touch)
+    {
+        Q_UNUSED(touch)
     }
     /** @return True if the key was used. */
     virtual bool key(QKeyEvent *event)
@@ -92,6 +104,10 @@ public:
     void setTool(SheetTool *tool);
     SheetTool *tool() const;
 
+    /** True while the tool is used with a finger: it follows aim(), not the mouse. */
+    bool touchAim() const;
+    QPointF aim() const;
+
 public Q_SLOTS:
     void zoomIn();
     void zoomOut();
@@ -126,6 +142,22 @@ private:
     };
 
     void slotRendered(const QString &key, quint64 serial, int page, const QRect &clip, const QSize &pageSize, const QImage &image);
+
+    // Touch screen (as in ARMA Files): one finger pans and flings, two fingers
+    // zoom and pan, a double tap zooms in or back out. With a tool the finger
+    // moves the aim instead of the drawing.
+    void touchEvent(QTouchEvent *event);
+    void tap(QPointF position);
+    void doubleTapZoom(QPointF position);
+    void startFling();
+    void flingStep();
+    void stopFling();
+    void setTouchAim(bool on);
+    void setAim(QPointF position);
+    void moveAim(QPointF delta);
+    void placeAtAim();
+    void layoutPlaceButton();
+    void hoverTool();
 
     void relayout();
     void setViewport(const SheetViewport &viewport);
@@ -167,6 +199,26 @@ private:
 
     QList<SheetOverlay *> m_overlays;
     SheetTool *m_tool = nullptr;
+
+    QElapsedTimer m_clock;
+    int m_touchId = -1; ///< Finger that pans; -1 after a pinch until a finger is alone again.
+    QPointF m_touchStart;
+    QPointF m_touchLast;
+    qint64 m_touchBeginTime = 0;
+    bool m_touchMoved = false;
+    bool m_touchPinched = false;
+    qreal m_pinchDistance = 0;
+    QPointF m_pinchCentroid;
+    QList<QPair<qint64, QPointF>> m_touchSamples; ///< Recent positions for the fling speed.
+    qint64 m_lastTapTime = -1;
+    QPointF m_lastTapPos;
+    QTimer m_flingTimer;
+    QPointF m_flingVelocity; ///< Logical pixels per second.
+    qint64 m_flingLast = 0;
+    bool m_touchAim = false;
+    QPointF m_aim;
+    QToolButton *m_placeButton = nullptr;
+    bool m_touchOnButton = false;
 };
 
 #endif

@@ -5,6 +5,7 @@
  */
 
 #include "sheetcomments.h"
+#include "touchscroll.h"
 
 #include <KLocalizedString>
 #include <KMessageBox>
@@ -87,6 +88,7 @@ SheetComments::SheetComments(SheetDocument *document, SheetView *view, QWidget *
     layout->addLayout(adding);
 
     m_list->setFrameShape(QFrame::NoFrame);
+    TouchScroll::enable(m_list);
     m_list->setWordWrap(true);
     m_list->setTextElideMode(Qt::ElideNone);
     m_list->setSpacing(2);

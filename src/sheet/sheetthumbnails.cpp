@@ -5,6 +5,7 @@
  */
 
 #include "sheetthumbnails.h"
+#include "touchscroll.h"
 
 #include "sheetdocument.h"
 #include "sheetrenderer.h"
@@ -25,6 +26,7 @@ SheetThumbnails::SheetThumbnails(SheetDocument *document, SheetRenderer *rendere
     , m_renderer(renderer)
     , m_pageSizes(document->pageSizes())
 {
+    TouchScroll::enable(this);
     setViewMode(QListView::IconMode);
     setFlow(QListView::TopToBottom);
     setWrapping(false);

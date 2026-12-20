@@ -1123,3 +1123,41 @@ msgid_plural "%1 lines"
 msgstr[0] "%1 wiersz"
 msgstr[1] "%1 wiersze"
 msgstr[2] "%1 wierszy"
+
+#: sheet/sheetview.cpp
+#, kde-format
+msgctxt "@action:button place a measurement point at the aim"
+msgid "Place here"
+msgstr "Wstaw tutaj"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@option:check measure only horizontally or vertically"
+msgid "Axis"
+msgstr "Oś"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info:tooltip"
+msgid ""
+"Measure from the first point only horizontally or vertically (as holding "
+"Shift)"
+msgstr ""
+"Mierz od pierwszego punktu tylko w poziomie albo w pionie (jak z "
+"przytrzymanym Shiftem)"
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info touch screen"
+msgid "Move the aim to the second point and tap Place here."
+msgstr "Przesuń celownik na drugi punkt i stuknij „Wstaw tutaj”."
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info touch screen"
+msgid ""
+"Move the aim with a finger, then tap Place here. Two fingers: move the "
+"drawing."
+msgstr ""
+"Przesuń celownik palcem i stuknij „Wstaw tutaj”. Dwa palce: przesuwanie "
+"rysunku."

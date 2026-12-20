@@ -9,13 +9,23 @@
 #include "sheetdocument.h"
 #include "sheetrenderer.h"
 
+#include <KLocalizedString>
+
 #include <QApplication>
 #include <QGuiApplication>
+#include <QIcon>
+#include <QLineF>
 #include <QNativeGestureEvent>
 #include <QPainter>
+#include <QPointingDevice>
 #include <QScrollBar>
 #include <QSet>
+#include <QStyleHints>
+#include <QToolButton>
+#include <QTouchEvent>
 #include <QWheelEvent>
+
+#include <unistd.h>
 
 #include <algorithm>
 #include <cmath>
@@ -25,8 +35,40 @@ namespace
 constexpr qreal Margin = 12;
 constexpr qreal Gap = 12;
 constexpr qreal ZoomStep = 1.25;
-/** Pixels of whole-page images kept in memory (~600 MB in ARGB32). */
-constexpr qint64 CachePixels = 150'000'000;
+/**
+ * Pixels of whole-page images kept in memory: ~600 MB in ARGB32, but at most
+ * a quarter of the RAM (a tablet with 2 GB and a 32-bit process would run
+ * out of memory, not only of the cache).
+ */
+qint64 cachePixels()
+{
+    static const qint64 pixels = []() {
+        const long pages = sysconf(_SC_PHYS_PAGES);
+        const long pageSize = sysconf(_SC_PAGESIZE);
+        qint64 limit = 150'000'000;
+        if (pages > 0 && pageSize > 0) {
+            limit = std::min<qint64>(limit, qint64(pages) * pageSize / 4 / 4);
+        }
+        if (sizeof(void *) == 4) {
+            // 3 GB of addresses hold the program, the libraries and the document too.
+            limit = std::min<qint64>(limit, 60'000'000);
+        }
+        return std::max<qint64>(limit, 20'000'000);
+    }();
+    return pixels;
+}
+/** A finger moves this far (logical pixels) before a touch is a pan, not a tap. */
+constexpr qreal TouchSlop = 12;
+/** Two taps closer than this (logical pixels) are a double tap. */
+constexpr qreal DoubleTapSlop = 40;
+/** A touch held longer than this is not a tap. */
+constexpr qint64 TapTimeout = 500;
+/** Slowing down of a fling: speed falls by e every 1/FlingFriction s (as Android's scroller, roughly). */
+constexpr qreal FlingFriction = 3.0;
+/** A fling stops below this speed (logical pixels per second). */
+constexpr qreal FlingMinSpeed = 40;
+/** The aim pushed into this band at the edge of the view scrolls the drawing. */
+constexpr qreal AimEdge = 24;
 /** The detail image covers a bit more than the view, so small pans stay sharp. */
 constexpr qreal DetailOverscan = 0.25;
 
@@ -57,6 +99,24 @@ SheetView::SheetView(SheetDocument *document, SheetRenderer *renderer, QWidget *
     m_detailTimer.setInterval(80);
     connect(&m_detailTimer, &QTimer::timeout, this, &SheetView::requestDetails);
     connect(m_renderer, &SheetRenderer::rendered, this, &SheetView::slotRendered);
+
+    m_clock.start();
+    m_flingTimer.setInterval(16);
+    connect(&m_flingTimer, &QTimer::timeout, this, &SheetView::flingStep);
+
+    // With a finger the tool point is placed by this button: a tap would put
+    // it under the finger, where it cannot be seen.
+    m_placeButton = new QToolButton(viewport());
+    m_placeButton->setText(i18nc("@action:button place a measurement point at the aim", "Place here"));
+    m_placeButton->setIcon(QIcon::fromTheme(QStringLiteral("list-add")));
+    m_placeButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_placeButton->setFocusPolicy(Qt::NoFocus);
+    m_placeButton->setAutoRaise(false);
+    m_placeButton->setIconSize(QSize(24, 24));
+    m_placeButton->setMinimumHeight(48);
+    m_placeButton->setStyleSheet(QStringLiteral("QToolButton { padding: 6px 18px; font-weight: bold; }"));
+    m_placeButton->hide();
+    connect(m_placeButton, &QToolButton::clicked, this, &SheetView::placeAtAim);
 }
 
 int SheetView::pageCount() const
@@ -158,6 +218,10 @@ void SheetView::removeOverlay(SheetOverlay *overlay)
 
 void SheetView::setTool(SheetTool *tool)
 {
+    if (m_tool != tool) {
+        m_touchAim = false;
+        m_placeButton->hide();
+    }
     m_tool = tool;
     viewport()->setMouseTracking(tool);
     viewport()->setCursor(tool ? Qt::CrossCursor : Qt::OpenHandCursor);
@@ -170,6 +234,16 @@ void SheetView::setTool(SheetTool *tool)
 SheetTool *SheetView::tool() const
 {
     return m_tool;
+}
+
+bool SheetView::touchAim() const
+{
+    return m_touchAim;
+}
+
+QPointF SheetView::aim() const
+{
+    return m_aim;
 }
 
 void SheetView::zoomIn()
@@ -256,11 +330,21 @@ void SheetView::setViewport(const SheetViewport &viewport)
         Q_EMIT zoomChanged();
     }
     scheduleDetails();
-    if (m_tool && m_mouseInside) {
-        // The page moved under the mouse: snap again.
+    // The page moved under the mouse or the aim: snap again.
+    hoverTool();
+    this->viewport()->update();
+}
+
+void SheetView::hoverTool()
+{
+    if (!m_tool) {
+        return;
+    }
+    if (m_touchAim) {
+        m_tool->hover(m_aim, QGuiApplication::keyboardModifiers());
+    } else if (m_mouseInside) {
         m_tool->hover(m_mousePos, QGuiApplication::keyboardModifiers());
     }
-    this->viewport()->update();
 }
 
 void SheetView::updateScrollBars()
@@ -441,7 +525,7 @@ void SheetView::evictImages()
     for (const RenderedImage &rendered : std::as_const(m_pages)) {
         total += qint64(rendered.image.width()) * rendered.image.height();
     }
-    if (total <= CachePixels) {
+    if (total <= cachePixels()) {
         return;
     }
     QList<int> pages = m_pages.keys();
@@ -450,7 +534,7 @@ void SheetView::evictImages()
         return std::abs(a - current) > std::abs(b - current);
     });
     for (int page : std::as_const(pages)) {
-        if (total <= CachePixels || std::abs(page - current) <= 2) {
+        if (total <= cachePixels() || std::abs(page - current) <= 2) {
             break;
         }
         const QImage &image = m_pages.value(page).image;
@@ -510,10 +594,30 @@ void SheetView::resizeEvent(QResizeEvent *event)
 {
     QAbstractScrollArea::resizeEvent(event);
     relayout();
+    layoutPlaceButton();
+    if (m_touchAim) {
+        setAim(m_aim);
+    }
 }
 
 bool SheetView::viewportEvent(QEvent *event)
 {
+    switch (event->type()) {
+    case QEvent::TouchBegin:
+    case QEvent::TouchUpdate:
+    case QEvent::TouchEnd:
+    case QEvent::TouchCancel: {
+        auto touch = static_cast<QTouchEvent *>(event);
+        // Only a touch screen; a touchpad keeps moving the mouse pointer.
+        if (touch->device() && touch->device()->type() == QInputDevice::DeviceType::TouchScreen) {
+            touchEvent(touch);
+            return true;
+        }
+        break;
+    }
+    default:
+        break;
+    }
     if (event->type() == QEvent::NativeGesture) {
         auto gesture = static_cast<QNativeGestureEvent *>(event);
         if (gesture->gestureType() == Qt::ZoomNativeGesture) {
@@ -526,6 +630,7 @@ bool SheetView::viewportEvent(QEvent *event)
 
 void SheetView::wheelEvent(QWheelEvent *event)
 {
+    stopFling();
     if (event->modifiers() & Qt::ControlModifier) {
         const qreal factor = std::pow(1.0015, event->angleDelta().y());
         zoomAround(factor, event->position());
@@ -545,6 +650,7 @@ void SheetView::wheelEvent(QWheelEvent *event)
 
 void SheetView::mousePressEvent(QMouseEvent *event)
 {
+    stopFling();
     if (event->button() == Qt::LeftButton || event->button() == Qt::MiddleButton) {
         m_pressed = true;
         // Middle button always pans; the left one only once the mouse moves
@@ -563,6 +669,10 @@ void SheetView::mousePressEvent(QMouseEvent *event)
 
 void SheetView::mouseMoveEvent(QMouseEvent *event)
 {
+    if (m_touchAim && event->pointingDevice() && event->pointingDevice()->type() == QInputDevice::DeviceType::Mouse) {
+        // Back to the mouse: the tool follows the pointer again.
+        setTouchAim(false);
+    }
     m_mousePos = event->position();
     m_mouseInside = true;
     if (m_pressed && !m_dragging && (event->position() - m_pressPos).manhattanLength() > QApplication::startDragDistance()) {
@@ -613,7 +723,7 @@ void SheetView::keyReleaseEvent(QKeyEvent *event)
 void SheetView::leaveEvent(QEvent *event)
 {
     m_mouseInside = false;
-    if (m_tool) {
+    if (m_tool && !m_touchAim) {
         m_tool->leave();
         viewport()->update();
     }
@@ -631,14 +741,19 @@ void SheetView::mouseDoubleClickEvent(QMouseEvent *event)
         viewport()->update();
         return;
     }
+    doubleTapZoom(event->position());
+}
+
+void SheetView::doubleTapZoom(QPointF position)
+{
     // As double tap in ARMA Files: zoom into the point, or back out.
     const qreal fitZoom = pageCount() == 1 ? std::min(m_layout.minZoom(viewport()->height()), 1.0) : 1.0;
     if (m_viewport.zoom < fitZoom * 1.8) {
-        zoomAround(fitZoom * 3 / m_viewport.zoom, event->position());
+        zoomAround(fitZoom * 3 / m_viewport.zoom, position);
     } else if (pageCount() == 1) {
         fitPage();
     } else {
-        zoomAround(1 / m_viewport.zoom, event->position());
+        zoomAround(1 / m_viewport.zoom, position);
     }
 }
 
@@ -682,6 +797,267 @@ void SheetView::keyPressEvent(QKeyEvent *event)
         break;
     }
     QAbstractScrollArea::keyPressEvent(event);
+}
+
+void SheetView::touchEvent(QTouchEvent *event)
+{
+    event->accept();
+    const qint64 now = m_clock.elapsed();
+    if (event->type() == QEvent::TouchCancel) {
+        m_touchOnButton = false;
+        m_placeButton->setDown(false);
+        m_touchId = -1;
+        m_pinchDistance = 0;
+        m_touchSamples.clear();
+        return;
+    }
+
+    QList<QEventPoint> down;
+    for (const QEventPoint &point : event->points()) {
+        if (point.state() != QEventPoint::Released) {
+            down.append(point);
+        }
+    }
+
+    // The "Place here" button lies on the viewport, which takes the touches
+    // for it (Qt gives them to the nearest widget accepting touch).
+    if (event->type() == QEvent::TouchBegin && m_placeButton->isVisible()
+        && m_placeButton->geometry().contains(event->points().constFirst().position().toPoint())) {
+        m_touchOnButton = true;
+        m_placeButton->setDown(true);
+        return;
+    }
+    if (m_touchOnButton) {
+        const bool over = m_placeButton->geometry().contains(event->points().constFirst().position().toPoint());
+        m_placeButton->setDown(over);
+        if (event->type() == QEvent::TouchEnd) {
+            m_touchOnButton = false;
+            m_placeButton->setDown(false);
+            if (over) {
+                m_placeButton->click();
+            }
+        }
+        return;
+    }
+
+    if (event->type() == QEvent::TouchBegin) {
+        stopFling();
+        const QPointF position = event->points().constFirst().position();
+        m_touchStart = position;
+        m_touchLast = position;
+        m_touchId = event->points().constFirst().id();
+        m_touchBeginTime = now;
+        m_touchMoved = false;
+        m_touchPinched = false;
+        m_pinchDistance = 0;
+        m_touchSamples = {{now, position}};
+        if (m_tool && !m_touchAim) {
+            // The aim starts in the middle, where it is not under the finger.
+            setTouchAim(true);
+        }
+    }
+
+    if (down.size() >= 2) {
+        // Two fingers zoom and pan together. With a tool the zoom keeps the
+        // point under the aim, which would otherwise run away at each gesture.
+        const QPointF a = down.at(0).position();
+        const QPointF b = down.at(1).position();
+        const qreal distance = std::max(QLineF(a, b).length(), 1.0);
+        const QPointF centroid = (a + b) / 2;
+        if (m_pinchDistance > 0) {
+            const qreal factor = distance / m_pinchDistance;
+            const QPointF pan = centroid - m_pinchCentroid;
+            const QPointF focus = m_touchAim ? m_aim : centroid;
+            const SheetViewport zoomed =
+                m_viewport.zoomedAround(factor, focus.x(), focus.y(), m_layout.minZoom(viewport()->height()), m_layout.maxZoom());
+            setViewport(zoomed.panned(pan.x(), pan.y()));
+        }
+        m_pinchDistance = distance;
+        m_pinchCentroid = centroid;
+        m_touchMoved = true;
+        m_touchPinched = true;
+        m_touchId = -1;
+        m_touchSamples.clear();
+    } else if (down.size() == 1) {
+        // One finger pans in both directions at once, also the one left
+        // after a pinch. With a tool it moves the aim, the drawing moves only
+        // with two fingers (or when the aim is pushed to the edge).
+        m_pinchDistance = 0;
+        const QEventPoint &point = down.constFirst();
+        if (point.id() != m_touchId) {
+            m_touchId = point.id();
+            m_touchLast = point.position();
+            m_touchSamples.clear();
+        }
+        const QPointF delta = point.position() - m_touchLast;
+        m_touchLast = point.position();
+        if (!m_touchMoved && QLineF(point.position(), m_touchStart).length() > TouchSlop) {
+            m_touchMoved = true;
+        }
+        if (m_touchMoved && !delta.isNull()) {
+            if (m_tool) {
+                moveAim(delta);
+            } else {
+                setViewport(m_viewport.panned(delta.x(), delta.y()));
+            }
+        }
+        m_touchSamples.append({now, point.position()});
+        while (m_touchSamples.size() > 2 && now - m_touchSamples.constFirst().first > 100) {
+            m_touchSamples.removeFirst();
+        }
+    }
+
+    if (event->type() == QEvent::TouchEnd) {
+        if (m_touchMoved && !m_touchPinched && !m_tool) {
+            startFling();
+        } else if (!m_touchMoved && now - m_touchBeginTime < TapTimeout) {
+            tap(m_touchStart);
+        }
+        m_touchId = -1;
+        m_pinchDistance = 0;
+    }
+}
+
+void SheetView::tap(QPointF position)
+{
+    const qint64 now = m_clock.elapsed();
+    if (m_lastTapTime >= 0 && now - m_lastTapTime < QGuiApplication::styleHints()->mouseDoubleClickInterval()
+        && QLineF(position, m_lastTapPos).length() < DoubleTapSlop) {
+        m_lastTapTime = -1;
+        doubleTapZoom(position);
+        return;
+    }
+    m_lastTapTime = now;
+    m_lastTapPos = position;
+    if (m_tool) {
+        // A tap moves the aim there; it is set exactly by dragging, when the
+        // finger does not cover it.
+        setAim(position);
+    }
+}
+
+void SheetView::startFling()
+{
+    if (m_touchSamples.size() < 2) {
+        return;
+    }
+    const auto &first = m_touchSamples.constFirst();
+    const auto &last = m_touchSamples.constLast();
+    // A finger that stopped before lifting does not fling.
+    if (m_clock.elapsed() - last.first > 60) {
+        return;
+    }
+    const qreal seconds = std::max<qint64>(last.first - first.first, 1) / 1000.0;
+    m_flingVelocity = (last.second - first.second) / seconds;
+    if (QLineF(QPointF(), m_flingVelocity).length() < FlingMinSpeed * 4) {
+        return;
+    }
+    m_flingLast = m_clock.elapsed();
+    m_flingTimer.start();
+}
+
+void SheetView::flingStep()
+{
+    const qint64 now = m_clock.elapsed();
+    const qreal seconds = std::max<qint64>(now - m_flingLast, 1) / 1000.0;
+    m_flingLast = now;
+    const SheetViewport before = m_viewport;
+    setViewport(m_viewport.panned(m_flingVelocity.x() * seconds, m_flingVelocity.y() * seconds));
+    // At the edge of the document that direction stops.
+    if (qFuzzyCompare(before.x, m_viewport.x)) {
+        m_flingVelocity.setX(0);
+    }
+    if (qFuzzyCompare(before.y, m_viewport.y)) {
+        m_flingVelocity.setY(0);
+    }
+    m_flingVelocity *= std::exp(-FlingFriction * seconds);
+    if (QLineF(QPointF(), m_flingVelocity).length() < FlingMinSpeed) {
+        stopFling();
+    }
+}
+
+void SheetView::stopFling()
+{
+    m_flingTimer.stop();
+    m_flingVelocity = QPointF();
+}
+
+void SheetView::setTouchAim(bool on)
+{
+    if (m_touchAim == on) {
+        return;
+    }
+    m_touchAim = on;
+    if (on) {
+        m_aim = QPointF(viewport()->width() / 2.0, viewport()->height() / 2.0);
+        layoutPlaceButton();
+        m_placeButton->show();
+        m_placeButton->raise();
+    } else {
+        m_placeButton->hide();
+    }
+    if (m_tool) {
+        m_tool->touchChanged(on);
+        if (on) {
+            m_tool->hover(m_aim, QGuiApplication::keyboardModifiers());
+        } else if (!m_mouseInside) {
+            m_tool->leave();
+        }
+    }
+    viewport()->update();
+}
+
+void SheetView::setAim(QPointF position)
+{
+    const QRectF area = QRectF(viewport()->rect());
+    m_aim = QPointF(std::clamp(position.x(), area.left(), area.right()), std::clamp(position.y(), area.top(), area.bottom()));
+    hoverTool();
+    viewport()->update();
+}
+
+void SheetView::moveAim(QPointF delta)
+{
+    // Like a pointer on a touchpad. Pushed into the band at the edge the aim
+    // scrolls the drawing; once the drawing goes no further, the aim reaches
+    // the very edge, so the edges and corners of the sheet can be measured too.
+    const qreal width = viewport()->width();
+    const qreal height = viewport()->height();
+    const QPointF desired = m_aim + delta;
+    const QPointF inside(std::clamp(desired.x(), AimEdge, std::max(width - AimEdge, AimEdge)),
+                         std::clamp(desired.y(), AimEdge, std::max(height - AimEdge, AimEdge)));
+    const QPointF overflow = desired - inside;
+    QPointF scrolled;
+    if (!overflow.isNull()) {
+        const SheetViewport before = m_viewport;
+        // Not through setViewport's hover: the aim is set right after.
+        const bool aimWas = m_touchAim;
+        m_touchAim = false;
+        setViewport(m_viewport.panned(-overflow.x(), -overflow.y()));
+        m_touchAim = aimWas;
+        scrolled = QPointF(m_viewport.x - before.x, m_viewport.y - before.y);
+    }
+    setAim(desired - scrolled);
+}
+
+void SheetView::placeAtAim()
+{
+    if (!m_tool) {
+        return;
+    }
+    m_tool->click(m_aim, QGuiApplication::keyboardModifiers());
+    // The tool may have changed what it shows at the aim (the second point).
+    hoverTool();
+    viewport()->update();
+}
+
+void SheetView::layoutPlaceButton()
+{
+    if (!m_placeButton) {
+        return;
+    }
+    m_placeButton->adjustSize();
+    const QSize size = m_placeButton->sizeHint().expandedTo(QSize(0, 48));
+    m_placeButton->setGeometry((viewport()->width() - size.width()) / 2, viewport()->height() - size.height() - 16, size.width(), size.height());
 }
 
 #include "moc_sheetview.cpp"

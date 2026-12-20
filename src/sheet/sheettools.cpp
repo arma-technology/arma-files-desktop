@@ -403,6 +403,7 @@ SheetMeasure::SheetMeasure(SheetDocument *document, SheetView *view, QWidget *pa
     , m_edgesOnly(new QCheckBox(i18nc("@option:check", "Skip hatching"), this))
     , m_parallel(new QToolButton(this))
     , m_perpendicular(new QToolButton(this))
+    , m_axis(new QToolButton(this))
     , m_alive(std::make_shared<std::atomic<bool>>(true))
 {
     makeBar(this);
@@ -457,6 +458,15 @@ SheetMeasure::SheetMeasure(SheetDocument *document, SheetView *view, QWidget *pa
     connect(m_perpendicular, &QToolButton::toggled, this, [this](bool on) {
         startGuide(GuideKind::Perpendicular, on);
     });
+    m_axis->setText(i18nc("@option:check measure only horizontally or vertically", "Axis"));
+    m_axis->setToolTip(i18nc("@info:tooltip", "Measure from the first point only horizontally or vertically (as holding Shift)"));
+    m_axis->setCheckable(true);
+    m_axis->setAutoRaise(true);
+    connect(m_axis, &QToolButton::toggled, this, [this]() {
+        hover(m_lastPosition, m_lastModifiers);
+        m_view->viewport()->update();
+    });
+    layout->addWidget(m_axis);
 
     if (m_document->canAnnotate()) {
         auto toFile = barButton(QStringLiteral("document-save-as"), i18nc("@info:tooltip", "Add the measurements to the file as dimension annotations"), this);
@@ -650,7 +660,7 @@ void SheetMeasure::hover(QPointF position, Qt::KeyboardModifiers modifiers)
     if (m_first && m_first->page == page) {
         from = m_first->snap;
     }
-    const bool axisLock = (modifiers & Qt::ShiftModifier) && from;
+    const bool axisLock = ((modifiers & Qt::ShiftModifier) || m_axis->isChecked()) && from;
     const bool free = (modifiers & Qt::AltModifier) || !m_snapping->isChecked();
     const auto geometry = m_geometry.value(page);
     const float radius = float(SnapRadius / m_view->screenPerUnit(page));
@@ -831,11 +841,21 @@ void SheetMeasure::updateReadout()
         } else {
             m_readout->setText(i18nc("@info", "Set the scale to see lengths"));
         }
+    } else if (m_first && m_touch) {
+        m_readout->setText(i18nc("@info touch screen", "Move the aim to the second point and tap Place here."));
     } else if (m_first) {
         m_readout->setText(i18nc("@info", "Click the second point. Shift: along an axis, Esc: cancel."));
+    } else if (m_touch) {
+        m_readout->setText(i18nc("@info touch screen", "Move the aim with a finger, then tap Place here. Two fingers: move the drawing."));
     } else {
         m_readout->setText(i18nc("@info", "Click the first point. Alt: without snapping, drag: move the drawing."));
     }
+}
+
+void SheetMeasure::touchChanged(bool touch)
+{
+    m_touch = touch;
+    updateReadout();
 }
 
 void SheetMeasure::paintOverlay(QPainter &painter, const SheetView &view)

@@ -88,6 +88,7 @@ public:
     void click(QPointF position, Qt::KeyboardModifiers modifiers) override;
     void leave() override;
     bool key(QKeyEvent *event) override;
+    void touchChanged(bool touch) override;
 
     bool isActive() const;
 
@@ -143,6 +144,8 @@ private:
     QCheckBox *m_edgesOnly;
     QToolButton *m_parallel;
     QToolButton *m_perpendicular;
+    QToolButton *m_axis; ///< As Shift, for a finger without a keyboard.
+    bool m_touch = false;
     GuideKind m_pickingGuide = GuideKind::None;
     std::optional<std::pair<int, std::array<float, 4>>> m_pickLine;
     std::optional<Guide> m_guide;

@@ -5,6 +5,7 @@
  */
 
 #include "sheetlayers.h"
+#include "touchscroll.h"
 
 #include "sheetdocument.h"
 
@@ -64,6 +65,7 @@ SheetLayers::SheetLayers(SheetDocument *document, QWidget *parent)
     layout->addLayout(buttons);
 
     m_list->setFrameShape(QFrame::NoFrame);
+    TouchScroll::enable(m_list);
     m_list->setUniformItemSizes(true);
     layout->addWidget(m_list, 1);
 

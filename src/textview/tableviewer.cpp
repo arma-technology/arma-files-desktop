@@ -5,6 +5,7 @@
  */
 
 #include "tableviewer.h"
+#include "sheet/touchscroll.h"
 #include "textviewer.h"
 
 #include <KLocalizedString>
@@ -129,6 +130,7 @@ TableViewer::TableViewer(QWidget *parent)
 
     m_table->setModel(m_model);
     m_table->setFrameShape(QFrame::NoFrame);
+    TouchScroll::enable(m_table);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setSelectionMode(QAbstractItemView::ContiguousSelection);
     m_table->setWordWrap(false);

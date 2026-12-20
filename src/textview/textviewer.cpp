@@ -5,6 +5,7 @@
  */
 
 #include "textviewer.h"
+#include "sheet/touchscroll.h"
 
 #include "config-dolphin.h"
 
@@ -133,6 +134,7 @@ CodeView::CodeView(QWidget *parent)
     : QPlainTextEdit(parent)
     , m_lineNumbers(new LineNumberArea(this))
 {
+    TouchScroll::enable(this);
     setReadOnly(true);
     setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
@@ -381,6 +383,7 @@ void TextViewer::setUp(const Loaded &result)
     if (m_profile.kind == TextProfile::Kind::Markdown) {
         m_markdown = new QTextBrowser(this);
         m_markdown->setFrameShape(QFrame::NoFrame);
+        TouchScroll::enable(m_markdown);
         m_markdown->setOpenExternalLinks(true);
         m_markdown->document()->setDocumentMargin(24);
         // Pictures next to the file are found by their relative paths.
@@ -473,6 +476,7 @@ QWidget *TextViewer::createOutline()
     title->setFont(font);
     auto list = new QListWidget(panel);
     list->setFrameShape(QFrame::NoFrame);
+    TouchScroll::enable(list);
     list->setTextElideMode(Qt::ElideRight);
     for (const OutlineEntry &entry : std::as_const(m_outline)) {
         auto item = new QListWidgetItem(QString(2 * (entry.level - 1), QLatin1Char(' ')) + entry.title, list);
