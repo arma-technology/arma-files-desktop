@@ -9,6 +9,8 @@
 #include "sheet/sheetview.h"
 #include "sheet/touchscroll.h"
 
+#include <QApplication>
+#include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QSignalSpy>
 #include <QPointingDevice>
@@ -292,7 +294,11 @@ void SheetViewTouchTest::testMouseEndsTouchAim()
     m_view->setTool(&tool);
     tapAt(QPointF(200, 150));
     QVERIFY(m_view->touchAim());
-    QTest::mouseMove(area(), QPoint(300, 300));
+    // QTest::mouseMove() on a widget moves the real pointer and is racy on a
+    // shared display: send the move straight to the viewport.
+    QMouseEvent move(QEvent::MouseMove, QPointF(300, 300), area()->mapToGlobal(QPointF(300, 300)), Qt::NoButton, Qt::NoButton, Qt::NoModifier,
+                     QPointingDevice::primaryPointingDevice());
+    QApplication::sendEvent(area(), &move);
     QVERIFY(!m_view->touchAim());
     QVERIFY(!tool.touch);
     QVERIFY(!placeButton()->isVisible());

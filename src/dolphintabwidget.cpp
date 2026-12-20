@@ -201,7 +201,7 @@ DolphinTabPage *DolphinTabWidget::openNewTab(const QUrl &primaryUrl, const QUrl 
             return; // still being restored
         }
         updateTabName(index);
-        tabBar()->setTabIcon(index, tabIcon(tabPage));
+        tabBar()->setTabIcon(index, pageIcon(tabPage));
         if (tabPage == currentTabPage()) {
             Q_EMIT currentFileViewerChanged(tabPage->fileViewer());
         }
@@ -347,7 +347,7 @@ bool DolphinTabWidget::openFileTab(const QUrl &url, const QString &mimeType)
         m_fileTabSources.remove(tabPage);
     });
     updateTabName(indexOf(tabPage));
-    tabBar()->setTabIcon(indexOf(tabPage), tabIcon(tabPage));
+    tabBar()->setTabIcon(indexOf(tabPage), pageIcon(tabPage));
     tabBar()->setTabToolTip(indexOf(tabPage), url.toDisplayString(QUrl::PreferLocalFile));
     setCurrentWidget(tabPage);
     return true;
@@ -511,7 +511,7 @@ void DolphinTabWidget::tabUrlChanged(const QUrl &url)
         updateTabName(index);
         tabBar()->setTabToolTip(index, url.toDisplayString(QUrl::PreferLocalFile));
         if (tabBar()->isVisible()) {
-            tabBar()->setTabIcon(index, tabIcon(tabPageAt(index)));
+            tabBar()->setTabIcon(index, pageIcon(tabPageAt(index)));
         } else {
             // Mark as dirty, actually load once the tab bar actually gets shown
             tabBar()->setTabIcon(index, QIcon());
@@ -564,7 +564,7 @@ void DolphinTabWidget::tabInserted(int index)
         for (int i = 0; i < count(); ++i) {
             const QUrl url = tabPageAt(i)->activeViewContainer()->url();
             if (tabBar()->tabIcon(i).isNull()) {
-                tabBar()->setTabIcon(i, tabIcon(tabPageAt(i)));
+                tabBar()->setTabIcon(i, pageIcon(tabPageAt(i)));
             }
             if (tabBar()->tabToolTip(i).isEmpty()) {
                 tabBar()->setTabToolTip(index, url.toDisplayString(QUrl::PreferLocalFile));
@@ -583,7 +583,7 @@ void DolphinTabWidget::tabRemoved(int index)
     m_lastViewedTab->setActive(true);
 }
 
-QIcon DolphinTabWidget::tabIcon(DolphinTabPage *tabPage) const
+QIcon DolphinTabWidget::pageIcon(DolphinTabPage *tabPage) const
 {
     if (DolphinFileViewer *viewer = tabPage->fileViewer()) {
         return QIcon::fromTheme(QMimeDatabase().mimeTypeForName(viewer->mimeType()).iconName());

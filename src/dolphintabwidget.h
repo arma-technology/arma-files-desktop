@@ -266,7 +266,7 @@ private:
      * @return The name of the tab page
      */
     QString tabName(DolphinTabPage *tabPage) const;
-    QIcon tabIcon(DolphinTabPage *tabPage) const;
+    QIcon pageIcon(DolphinTabPage *tabPage) const;
 
     struct ViewIndex {
         const int tabIndex;
