@@ -109,6 +109,10 @@ int main(int argc, char **argv)
                                    "It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY.\n\n"
                                    "It is based on Dolphin (GPL-2.0-or-later) and uses MuPDF (AGPL-3.0), PDFium through Qt PDF and "
                                    "LibreDWG (GPL-3.0-or-later).\n\nhttps://www.gnu.org/licenses/agpl-3.0.html"));
+    // Its own desktop file: on Wayland the window is matched to a launcher by
+    // this name, and with "org.kde.dolphin" it went under the launcher of the
+    // system Dolphin.
+    aboutData.setDesktopFileName(QStringLiteral("arma-files-desktop"));
     aboutData.setHomepage(QStringLiteral("https://github.com/arma-technology/arma-files-desktop"));
     aboutData.setBugAddress(QByteArrayLiteral("https://github.com/arma-technology/arma-files-desktop/issues"));
     aboutData.addAuthor(QStringLiteral("ARMA"), i18nc("@info:credit", "Files in tabs, PDF and CAD viewer"), QStringLiteral("files@arma-technology.pl"));
