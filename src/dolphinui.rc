@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!DOCTYPE gui SYSTEM "kpartgui.dtd">
-<gui name="dolphin" version="48">
+<gui name="dolphin" version="49">
     <MenuBar>
         <Menu name="file">
             <Action name="new_menu" />
@@ -110,6 +110,8 @@
         <Action name="go_forward" />
         <Action name="view_settings" />
         <Action name="url_navigators" />
+        <Action name="new_tab" />
+        <Action name="open_terminal" />
         <Action name="split_view" />
         <Action name="split_stash" />
         <Action name="toggle_search" />
@@ -133,6 +135,8 @@
         <Action priority="0" name="edit_copy"/>
         <Action priority="0" name="edit_paste"/>
         <Action priority="0" name="toggle_search"/>
+        <Action priority="0" name="new_tab"/>
+        <Action priority="0" name="open_terminal"/>
         <Action priority="0" name="toggle_filter"/>
     </ActionProperties>
 </gui>
