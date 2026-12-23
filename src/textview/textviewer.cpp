@@ -311,6 +311,16 @@ void TextViewer::documentLoaded()
     // Prose wraps, code and data keep their lines.
     m_view->setConfigValue(QStringLiteral("dynamic-word-wrap"), m_profile.kind == TextProfile::Kind::Markdown || (m_profile.kind == TextProfile::Kind::Plain && !m_profile.code));
     m_stack->addWidget(m_view);
+    // A finger scrolls the text (on a tablet), a tap places the cursor.
+    QScrollBar *vertical = nullptr;
+    QScrollBar *horizontal = nullptr;
+    const auto bars = m_view->findChildren<QScrollBar *>();
+    for (QScrollBar *bar : bars) {
+        (bar->orientation() == Qt::Vertical ? vertical : horizontal) = bar;
+    }
+    if (QWidget *text = m_view->focusProxy()) {
+        TouchScroll::enable(text, vertical, horizontal);
+    }
 
     if (m_profile.kind == TextProfile::Kind::Markdown) {
         m_markdown = new QTextBrowser(this);

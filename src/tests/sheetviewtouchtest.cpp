@@ -8,15 +8,21 @@
 #include "sheet/sheetrenderer.h"
 #include "sheet/sheetview.h"
 #include "sheet/touchscroll.h"
+#include "textview/textviewer.h"
+
+#include <KTextEditor/View>
 
 #include <QApplication>
+#include <QFile>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QPointingDevice>
 #include <QStandardItemModel>
 #include <QTableView>
 #include <QScrollBar>
+#include <QScroller>
 #include <QTest>
 #include <QToolButton>
 
@@ -85,6 +91,7 @@ private Q_SLOTS:
     void testPlaceButtonClicksAtAim();
     void testMouseEndsTouchAim();
     void testTextScrollsWithFinger();
+    void testEditorScrollsWithFinger();
     void testTableScrollsWithFinger();
     void testTableTapAndLongPress();
 
@@ -328,6 +335,57 @@ void SheetViewTouchTest::testTextScrollsWithFinger()
     QTRY_VERIFY(text.verticalScrollBar()->value() > 5);
     // A finger does not select text, it scrolls.
     QVERIFY(!text.textCursor().hasSelection());
+}
+
+void SheetViewTouchTest::testEditorScrollsWithFinger()
+{
+    QTemporaryDir dir;
+    const QString fileName = dir.filePath(QStringLiteral("long.txt"));
+    QFile file(fileName);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    for (int i = 0; i < 500; ++i) {
+        file.write(QStringLiteral("line %1\n").arg(i).toUtf8());
+    }
+    file.close();
+
+    TextViewer viewer;
+    QSignalSpy loaded(&viewer, &ContentViewer::loaded);
+    viewer.resize(400, 300);
+    viewer.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&viewer));
+    viewer.openFile(QUrl::fromLocalFile(fileName), QStringLiteral("text/plain"));
+    QTRY_COMPARE(loaded.count(), 1);
+    QVERIFY(loaded.first().at(0).toBool());
+    auto view = viewer.findChild<KTextEditor::View *>();
+    QVERIFY(view);
+    QWidget *target = view->focusProxy();
+    QVERIFY(target);
+    QScrollBar *vertical = nullptr;
+    for (QScrollBar *bar : view->findChildren<QScrollBar *>()) {
+        if (bar->orientation() == Qt::Vertical) {
+            vertical = bar;
+        }
+    }
+    QVERIFY(vertical);
+    QCOMPARE(vertical->value(), 0);
+
+    QTest::touchEvent(target, m_screen).press(0, QPoint(200, 250));
+    for (int i = 1; i <= 20; ++i) {
+        QTest::qWait(8);
+        QTest::touchEvent(target, m_screen).move(0, QPoint(200, 250 - 10 * i));
+    }
+    QTest::touchEvent(target, m_screen).release(0, QPoint(200, 50));
+    QTRY_VERIFY(vertical->value() > 5);
+    // A finger does not select text, it scrolls.
+    QVERIFY(!view->selection());
+
+    // A tap puts the cursor where the finger is: on a line now on the screen.
+    QTRY_VERIFY(!QScroller::hasScroller(target) || QScroller::scroller(target)->state() == QScroller::Inactive);
+    const int top = vertical->value();
+    QTest::touchEvent(target, m_screen).press(0, QPoint(60, 40));
+    QTest::touchEvent(target, m_screen).release(0, QPoint(60, 40));
+    QTRY_VERIFY(view->cursorPosition().line() >= top);
+    QVERIFY(view->cursorPosition().line() < top + vertical->pageStep());
 }
 
 void SheetViewTouchTest::testTableScrollsWithFinger()

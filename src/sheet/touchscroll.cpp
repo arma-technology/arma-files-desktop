@@ -14,6 +14,9 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPointingDevice>
+#include <QScrollBar>
+#include <QScrollEvent>
+#include <QScrollPrepareEvent>
 #include <QScroller>
 #include <QScrollerProperties>
 #include <QTimer>
@@ -141,15 +144,80 @@ private:
     QPointF m_globalStart;
     bool m_tracking = false;
 };
-}
 
-void TouchScroll::enable(QAbstractScrollArea *area)
+/**
+ * QScroller speaks in pixels of content; a widget that is no scroll area gets
+ * them translated to the values of its scroll bars.
+ */
+class ScrollBarTarget : public QObject
 {
-    if (auto view = qobject_cast<QAbstractItemView *>(area)) {
-        view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-        view->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+public:
+    ScrollBarTarget(QWidget *viewport, QScrollBar *vertical, QScrollBar *horizontal)
+        : QObject(viewport)
+        , m_viewport(viewport)
+        , m_vertical(vertical)
+        , m_horizontal(horizontal)
+    {
     }
-    QWidget *viewport = area->viewport();
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched != m_viewport) {
+            return false;
+        }
+        if (event->type() == QEvent::ScrollPrepare) {
+            auto prepare = static_cast<QScrollPrepareEvent *>(event);
+            prepare->setViewportSize(m_viewport->size());
+            prepare->setContentPosRange(QRectF(0, 0, range(m_horizontal) * horizontalUnit(), range(m_vertical) * verticalUnit()));
+            prepare->setContentPos(QPointF(value(m_horizontal) * horizontalUnit(), value(m_vertical) * verticalUnit()));
+            prepare->accept();
+            return true;
+        }
+        if (event->type() == QEvent::Scroll) {
+            const QPointF position = static_cast<QScrollEvent *>(event)->contentPos();
+            if (m_vertical) {
+                m_vertical->setValue(m_vertical->minimum() + qRound(position.y() / verticalUnit()));
+            }
+            if (m_horizontal) {
+                m_horizontal->setValue(m_horizontal->minimum() + qRound(position.x() / horizontalUnit()));
+            }
+            return true;
+        }
+        return false;
+    }
+
+private:
+    static int range(const QScrollBar *bar)
+    {
+        return bar ? bar->maximum() - bar->minimum() : 0;
+    }
+
+    static int value(const QScrollBar *bar)
+    {
+        return bar ? bar->value() - bar->minimum() : 0;
+    }
+
+    /** Pixels of one step of the vertical bar: a row, if it counts rows. */
+    qreal verticalUnit() const
+    {
+        if (!m_vertical || m_vertical->pageStep() <= 0) {
+            return 1;
+        }
+        return std::max<qreal>(1, qreal(m_viewport->height()) / m_vertical->pageStep());
+    }
+
+    qreal horizontalUnit() const
+    {
+        return 1;
+    }
+
+    QPointer<QWidget> m_viewport;
+    QPointer<QScrollBar> m_vertical;
+    QPointer<QScrollBar> m_horizontal;
+};
+
+void enableScroller(QWidget *viewport)
+{
     viewport->setAttribute(Qt::WA_AcceptTouchEvents);
     viewport->installEventFilter(new TouchTaps(viewport));
     QScroller::grabGesture(viewport, QScroller::TouchGesture);
@@ -159,4 +227,21 @@ void TouchScroll::enable(QAbstractScrollArea *area)
     properties.setScrollMetric(QScrollerProperties::VerticalOvershootPolicy, QVariant::fromValue(QScrollerProperties::OvershootAlwaysOff));
     properties.setScrollMetric(QScrollerProperties::HorizontalOvershootPolicy, QVariant::fromValue(QScrollerProperties::OvershootAlwaysOff));
     scroller->setScrollerProperties(properties);
+}
+}
+
+void TouchScroll::enable(QAbstractScrollArea *area)
+{
+    if (auto view = qobject_cast<QAbstractItemView *>(area)) {
+        view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        view->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    }
+    enableScroller(area->viewport());
+}
+
+void TouchScroll::enable(QWidget *viewport, QScrollBar *vertical, QScrollBar *horizontal)
+{
+    // QScroller asks the widget itself (ScrollPrepare) and moves it (Scroll).
+    viewport->installEventFilter(new ScrollBarTarget(viewport, vertical, horizontal));
+    enableScroller(viewport);
 }
