@@ -22,6 +22,8 @@
 #include <QTimer>
 #include <QTouchEvent>
 
+#include <cmath>
+
 namespace
 {
 /** A finger moves this far (logical pixels) before a touch is a scroll. */
@@ -152,12 +154,28 @@ private:
 class ScrollBarTarget : public QObject
 {
 public:
-    ScrollBarTarget(QWidget *viewport, QScrollBar *vertical, QScrollBar *horizontal)
+    ScrollBarTarget(QWidget *viewport, QScrollBar *vertical, QScrollBar *horizontal, const TouchScroll::Rows &rows)
         : QObject(viewport)
         , m_viewport(viewport)
         , m_vertical(vertical)
         , m_horizontal(horizontal)
+        , m_rows(rows)
     {
+        for (QWidget *widget : rows.moving) {
+            m_moving.append(widget);
+        }
+    }
+
+    /** The finger let go and the scrolling stopped: settle on a row. */
+    void settle()
+    {
+        if (m_shift == 0) {
+            return;
+        }
+        if (m_vertical && m_shift > verticalUnit() / 2) {
+            m_vertical->setValue(m_vertical->value() + 1);
+        }
+        shift(0);
     }
 
     bool eventFilter(QObject *watched, QEvent *event) override
@@ -169,14 +187,27 @@ public:
             auto prepare = static_cast<QScrollPrepareEvent *>(event);
             prepare->setViewportSize(m_viewport->size());
             prepare->setContentPosRange(QRectF(0, 0, range(m_horizontal) * horizontalUnit(), range(m_vertical) * verticalUnit()));
-            prepare->setContentPos(QPointF(value(m_horizontal) * horizontalUnit(), value(m_vertical) * verticalUnit()));
+            prepare->setContentPos(QPointF(value(m_horizontal) * horizontalUnit(), value(m_vertical) * verticalUnit() + m_shift));
             prepare->accept();
             return true;
         }
         if (event->type() == QEvent::Scroll) {
             const QPointF position = static_cast<QScrollEvent *>(event)->contentPos();
             if (m_vertical) {
-                m_vertical->setValue(m_vertical->minimum() + qRound(position.y() / verticalUnit()));
+                const qreal unit = verticalUnit();
+                int row = int(std::floor(position.y() / unit));
+                qreal part = position.y() - row * unit;
+                if (row >= range(m_vertical)) {
+                    row = range(m_vertical);
+                    part = 0;
+                }
+                if (row < 0) {
+                    row = 0;
+                    part = 0;
+                }
+                m_vertical->setValue(m_vertical->minimum() + row);
+                // Without widgets to shift the text jumps by rows, as before.
+                shift(m_moving.isEmpty() ? 0 : part);
             }
             if (m_horizontal) {
                 m_horizontal->setValue(m_horizontal->minimum() + qRound(position.x() / horizontalUnit()));
@@ -200,6 +231,12 @@ private:
     /** Pixels of one step of the vertical bar: a row, if it counts rows. */
     qreal verticalUnit() const
     {
+        if (m_rows.height) {
+            const qreal height = m_rows.height();
+            if (height > 0) {
+                return height;
+            }
+        }
         if (!m_vertical || m_vertical->pageStep() <= 0) {
             return 1;
         }
@@ -211,9 +248,52 @@ private:
         return 1;
     }
 
+    /**
+     * Moves the widgets up by @p part of a row. While shifted they are a row
+     * taller, so the row coming in at the bottom is drawn too, and they are
+     * kept under their siblings (the scroll bars).
+     */
+    void shift(qreal part)
+    {
+        const int pixels = qRound(part);
+        if (pixels == qRound(m_shift)) {
+            m_shift = part;
+            return;
+        }
+        if (m_shift == 0 && pixels != 0) {
+            m_base.clear();
+            const int extra = int(std::ceil(verticalUnit())) + 1;
+            for (const QPointer<QWidget> &widget : std::as_const(m_moving)) {
+                if (widget) {
+                    m_base.append(widget->geometry());
+                    widget->lower();
+                    widget->resize(widget->width(), widget->height() + extra);
+                } else {
+                    m_base.append(QRect());
+                }
+            }
+        }
+        for (int i = 0; i < m_moving.size() && i < m_base.size(); ++i) {
+            QWidget *widget = m_moving.at(i);
+            if (!widget || m_base.at(i).isNull()) {
+                continue;
+            }
+            if (pixels == 0) {
+                widget->setGeometry(m_base.at(i));
+            } else {
+                widget->move(m_base.at(i).x(), m_base.at(i).y() - pixels);
+            }
+        }
+        m_shift = pixels == 0 ? 0 : part;
+    }
+
     QPointer<QWidget> m_viewport;
     QPointer<QScrollBar> m_vertical;
     QPointer<QScrollBar> m_horizontal;
+    TouchScroll::Rows m_rows;
+    QList<QPointer<QWidget>> m_moving;
+    QList<QRect> m_base;
+    qreal m_shift = 0;
 };
 
 void enableScroller(QWidget *viewport)
@@ -241,7 +321,18 @@ void TouchScroll::enable(QAbstractScrollArea *area)
 
 void TouchScroll::enable(QWidget *viewport, QScrollBar *vertical, QScrollBar *horizontal)
 {
+    enable(viewport, vertical, horizontal, Rows());
+}
+
+void TouchScroll::enable(QWidget *viewport, QScrollBar *vertical, QScrollBar *horizontal, const Rows &rows)
+{
     // QScroller asks the widget itself (ScrollPrepare) and moves it (Scroll).
-    viewport->installEventFilter(new ScrollBarTarget(viewport, vertical, horizontal));
+    auto target = new ScrollBarTarget(viewport, vertical, horizontal, rows);
+    viewport->installEventFilter(target);
     enableScroller(viewport);
+    QObject::connect(QScroller::scroller(viewport), &QScroller::stateChanged, target, [target](QScroller::State state) {
+        if (state == QScroller::Inactive) {
+            target->settle();
+        }
+    });
 }

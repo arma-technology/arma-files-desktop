@@ -369,18 +369,38 @@ void SheetViewTouchTest::testEditorScrollsWithFinger()
     QVERIFY(vertical);
     QCOMPARE(vertical->value(), 0);
 
+    // The editor lays out its line numbers after loading.
+    QTest::qWait(200);
+    const QRect base = target->geometry();
+    const qreal row = view->cursorToCoordinate(KTextEditor::Cursor(1, 0)).y() - view->cursorToCoordinate(KTextEditor::Cursor(0, 0)).y();
+    QVERIFY(row > 0);
+    // Slow, a few pixels at a time: the text follows the finger smoothly, not
+    // a whole row at a time.
+    QList<qreal> positions;
+    bool shifted = false;
     QTest::touchEvent(target, m_screen).press(0, QPoint(200, 250));
-    for (int i = 1; i <= 20; ++i) {
-        QTest::qWait(8);
-        QTest::touchEvent(target, m_screen).move(0, QPoint(200, 250 - 10 * i));
+    for (int i = 1; i <= 60; ++i) {
+        QTest::qWait(16);
+        QTest::touchEvent(target, m_screen).move(0, QPoint(200, 250 - 3 * i));
+        const int shift = base.y() - target->y();
+        shifted = shifted || shift != 0;
+        positions.append(vertical->value() * row + shift);
     }
-    QTest::touchEvent(target, m_screen).release(0, QPoint(200, 50));
+    QVERIFY(shifted);
+    for (int i = 1; i < positions.size(); ++i) {
+        // Never back, never a jump of a whole row between two small moves.
+        QVERIFY2(positions.at(i) >= positions.at(i - 1) - 1, qPrintable(QStringLiteral("%1 then %2").arg(positions.at(i - 1)).arg(positions.at(i))));
+        QVERIFY2(positions.at(i) - positions.at(i - 1) < row, qPrintable(QStringLiteral("%1 then %2").arg(positions.at(i - 1)).arg(positions.at(i))));
+    }
+    QTest::touchEvent(target, m_screen).release(0, QPoint(200, 70));
     QTRY_VERIFY(vertical->value() > 5);
     // A finger does not select text, it scrolls.
     QVERIFY(!view->selection());
+    // Settled on a row: the text is back in its place.
+    QTRY_VERIFY(QScroller::scroller(target)->state() == QScroller::Inactive);
+    QTRY_COMPARE(target->geometry(), base);
 
     // A tap puts the cursor where the finger is: on a line now on the screen.
-    QTRY_VERIFY(!QScroller::hasScroller(target) || QScroller::scroller(target)->state() == QScroller::Inactive);
     const int top = vertical->value();
     QTest::touchEvent(target, m_screen).press(0, QPoint(60, 40));
     QTest::touchEvent(target, m_screen).release(0, QPoint(60, 40));

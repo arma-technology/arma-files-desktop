@@ -7,6 +7,10 @@
 #ifndef TOUCH_SCROLL_H
 #define TOUCH_SCROLL_H
 
+#include <QList>
+
+#include <functional>
+
 class QAbstractScrollArea;
 class QScrollBar;
 class QWidget;
@@ -28,6 +32,20 @@ void enable(QAbstractScrollArea *area);
  * @p horizontal counts pixels; either may be nullptr.
  */
 void enable(QWidget *viewport, QScrollBar *vertical, QScrollBar *horizontal);
+
+/**
+ * A widget that scrolls by whole rows only (the editor of Kate) still moves
+ * smoothly under the finger: between two rows @p moving (the text and its
+ * line numbers) are shifted by the part of a row, and when the finger stops
+ * the text settles on the nearest row.
+ */
+struct Rows {
+    /** Height of a row in pixels. */
+    std::function<qreal()> height;
+    /** Widgets shifted together; their parent clips them. */
+    QList<QWidget *> moving;
+};
+void enable(QWidget *viewport, QScrollBar *vertical, QScrollBar *horizontal, const Rows &rows);
 }
 
 #endif

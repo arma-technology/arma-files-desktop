@@ -319,7 +319,34 @@ void TextViewer::documentLoaded()
         (bar->orientation() == Qt::Vertical ? vertical : horizontal) = bar;
     }
     if (QWidget *text = m_view->focusProxy()) {
-        TouchScroll::enable(text, vertical, horizontal);
+        // The editor scrolls by whole rows; the text and its line numbers are
+        // shifted by the rest, so the finger moves it smoothly.
+        TouchScroll::Rows rows;
+        rows.moving.append(text);
+        const auto children = m_view->findChildren<QWidget *>();
+        for (QWidget *child : children) {
+            if (qstrcmp(child->metaObject()->className(), "KateIconBorder") == 0) {
+                rows.moving.append(child);
+            }
+        }
+        rows.height = [view = QPointer<KTextEditor::View>(m_view)]() -> qreal {
+            if (!view) {
+                return 0;
+            }
+            // The smallest step between the first lines on the screen: a long
+            // line wrapped into several rows takes more.
+            const int first = view->firstDisplayedLine();
+            int height = 0;
+            for (int line = first; line < first + 6; ++line) {
+                const int top = view->cursorToCoordinate(KTextEditor::Cursor(line, 0)).y();
+                const int next = view->cursorToCoordinate(KTextEditor::Cursor(line + 1, 0)).y();
+                if (top >= 0 && next > top && (height == 0 || next - top < height)) {
+                    height = next - top;
+                }
+            }
+            return height;
+        };
+        TouchScroll::enable(text, vertical, horizontal, rows);
     }
 
     if (m_profile.kind == TextProfile::Kind::Markdown) {
