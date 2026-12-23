@@ -806,11 +806,6 @@ msgctxt "@info"
 msgid "<filename>%1</filename> has comments that are not saved in the file."
 msgstr "<filename>%1</filename> ma komentarze, które nie są zapisane w pliku."
 
-#: sheet/sheetcomments.cpp
-#, kde-format
-msgctxt "@title:window"
-msgid "Unsaved Comments"
-msgstr "Niezapisane komentarze"
 
 #: sheet/sheetcomments.cpp
 #, kde-format
@@ -1046,17 +1041,7 @@ msgctxt "@info:tooltip"
 msgid "Kind of file, number of lines and the encoding the text was read in"
 msgstr "Rodzaj pliku, liczba wierszy i kodowanie, w którym odczytano tekst"
 
-#: textview
-#, kde-format
-msgctxt "@action:button"
-msgid "Source"
-msgstr "Źródło"
 
-#: textview
-#, kde-format
-msgctxt "@info:tooltip"
-msgid "Show the Markdown source instead of the formatted text"
-msgstr "Pokaż źródło Markdown zamiast sformatowanego tekstu"
 
 #: textview
 #, kde-format
@@ -1161,3 +1146,45 @@ msgid ""
 msgstr ""
 "Przesuń celownik palcem i stuknij „Wstaw tutaj”. Dwa palce: przesuwanie "
 "rysunku."
+
+#: textview
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Edit the Markdown source instead of showing the formatted text"
+msgstr "Edytuj źródło Markdown zamiast pokazywać sformatowany tekst"
+
+#: textview
+#, kde-format
+msgctxt "@info:tooltip"
+msgid "Save the changes into the file (Ctrl+S)"
+msgstr "Zapisz zmiany w pliku (Ctrl+S)"
+
+#: textview
+#, kde-format
+msgctxt "@label"
+msgid "read-only"
+msgstr "tylko do odczytu"
+
+#: textview
+#, kde-format
+msgctxt "@info"
+msgid "The text editor of KDE is not installed."
+msgstr "Edytor tekstu KDE nie jest zainstalowany."
+
+#: textview
+#, kde-format
+msgctxt "@info"
+msgid "<filename>%1</filename> has changes that are not saved."
+msgstr "<filename>%1</filename> ma niezapisane zmiany."
+
+#: dolphinfileviewer.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Copying the file…"
+msgstr "Kopiowanie pliku…"
+
+#: dolphinfileviewer.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "Unsaved Changes"
+msgstr "Niezapisane zmiany"

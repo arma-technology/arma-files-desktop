@@ -15,7 +15,9 @@
 
 #include <KApplicationTrader>
 #include <KIO/JobUiDelegateFactory>
+#include <KIO/FileCopyJob>
 #include <KIO/OpenUrlJob>
+#include <KJobWidgets>
 #include <KLocalizedString>
 #include <KMessageBox>
 #include <KParts/PartLoader>
@@ -23,10 +25,12 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QFile>
 #include <QHBoxLayout>
 #include <QHash>
 #include <QLabel>
 #include <QMimeDatabase>
+#include <QTemporaryDir>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -101,7 +105,7 @@ bool DolphinFileViewer::canOpen(const KFileItem &item)
     }
     const QString mimeType = item.mimetype();
     if (SheetDocument::supports(mimeType)) {
-        return item.targetUrl().isLocalFile();
+        return true;
     }
     if (isPartViewableMimeType(mimeType)) {
         static QHash<QString, bool> hasPart;
@@ -112,9 +116,6 @@ bool DolphinFileViewer::canOpen(const KFileItem &item)
         if (it.value()) {
             return true;
         }
-    }
-    if (!item.targetUrl().isLocalFile()) {
-        return false;
     }
     if (TableViewer::supports(item.name(), mimeType)) {
         return true;
@@ -163,14 +164,17 @@ bool DolphinFileViewer::openFile(const QUrl &url, const QString &mimeType)
         m_externalButton->setIcon(QIcon::fromTheme(QStringLiteral("document-open")));
     }
 
-    const bool local = url.isLocalFile();
+    // The text editor reads through KIO itself; the others read a local file,
+    // so a file from inside an archive or from the network is copied first.
+    bool needsLocalFile = true;
     if (SheetDocument::supports(mimeType)) {
         m_viewer = new SheetViewer(this);
     } else if (!isPartViewableMimeType(mimeType) || partsFor(mimeType).isEmpty()) {
-        if (local && TableViewer::supports(url.fileName(), mimeType)) {
+        if (TableViewer::supports(url.fileName(), mimeType)) {
             m_viewer = new TableViewer(this);
-        } else if (local && TextViewer::supports(url.fileName(), mimeType)) {
+        } else if (TextViewer::supports(url.fileName(), mimeType)) {
             m_viewer = new TextViewer(this);
+            needsLocalFile = false;
         }
     }
     if (m_viewer) {
@@ -187,9 +191,14 @@ bool DolphinFileViewer::openFile(const QUrl &url, const QString &mimeType)
             }
             Q_EMIT sidePanelChanged();
         });
+        connect(m_viewer, &ContentViewer::sidePanelChanged, this, &DolphinFileViewer::sidePanelChanged);
         static_cast<QVBoxLayout *>(layout())->addWidget(m_viewer, 1);
         setFocusProxy(m_viewer);
-        m_viewer->openFile(url, mimeType);
+        if (needsLocalFile && !url.isLocalFile()) {
+            openCopy(url, mimeType);
+        } else {
+            m_viewer->openFile(url, mimeType);
+        }
         return true;
     }
 
@@ -207,6 +216,33 @@ bool DolphinFileViewer::openFile(const QUrl &url, const QString &mimeType)
     static_cast<QVBoxLayout *>(layout())->addWidget(m_part->widget(), 1);
     setFocusProxy(m_part->widget());
     return m_part->openUrl(url);
+}
+
+void DolphinFileViewer::openCopy(const QUrl &url, const QString &mimeType)
+{
+    m_copyDir = std::make_unique<QTemporaryDir>();
+    const QString fileName = url.fileName().isEmpty() ? QStringLiteral("file") : url.fileName();
+    const QUrl copy = QUrl::fromLocalFile(m_copyDir->filePath(fileName));
+    auto status = new QLabel(i18nc("@info", "Copying the file…"), this);
+    status->setAlignment(Qt::AlignCenter);
+    static_cast<QVBoxLayout *>(layout())->insertWidget(layout()->indexOf(m_viewer), status, 1);
+    m_viewer->hide();
+    KIO::FileCopyJob *job = KIO::file_copy(url, copy, -1, KIO::HideProgressInfo | KIO::Overwrite);
+    KJobWidgets::setWindow(job, this);
+    connect(job, &KJob::result, this, [this, job, copy, mimeType, status]() {
+        if (!m_viewer) {
+            return;
+        }
+        if (job->error()) {
+            status->setText(i18nc("@info", "The file cannot be shown here: %1", job->errorString()));
+            return;
+        }
+        delete status;
+        // A copy: changes would not reach the original, so it stays read-only.
+        QFile::setPermissions(copy.toLocalFile(), QFileDevice::ReadOwner | QFileDevice::ReadUser);
+        m_viewer->show();
+        m_viewer->openFile(copy, mimeType);
+    });
 }
 
 QUrl DolphinFileViewer::url() const
@@ -229,14 +265,23 @@ QWidget *DolphinFileViewer::sidePanel() const
     return m_viewer ? m_viewer->sidePanel() : nullptr;
 }
 
+QList<QAction *> DolphinFileViewer::shortcutActions() const
+{
+    return m_viewer ? m_viewer->shortcutActions() : QList<QAction *>();
+}
+
 bool DolphinFileViewer::confirmClose()
 {
     if (!m_viewer || !m_viewer->hasUnsavedChanges()) {
         return true;
     }
+    QString text = m_viewer->unsavedChangesText();
+    if (text.isEmpty()) {
+        text = xi18nc("@info", "<filename>%1</filename> has comments that are not saved in the file.", m_url.fileName());
+    }
     const auto answer = KMessageBox::warningTwoActionsCancel(this,
-                                                             xi18nc("@info", "<filename>%1</filename> has comments that are not saved in the file.", m_url.fileName()),
-                                                             i18nc("@title:window", "Unsaved Comments"),
+                                                             text,
+                                                             i18nc("@title:window", "Unsaved Changes"),
                                                              KStandardGuiItem::save(),
                                                              KStandardGuiItem::discard());
     if (answer == KMessageBox::PrimaryAction) {

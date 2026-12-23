@@ -24,6 +24,8 @@ scale detection, the same comments.
   *Open in Tab* is in the context menu of every file the viewer can show
 - *Settings → Files in Tabs*: PDF, images, CAD drawings, text files and
   spreadsheets each open in a tab or in their application
+- archives (ZIP, TAR…) open as folders; their files open in tabs too
+  (read-only)
 - file tabs are kept with the session; actions working on the hidden folder
   (select all, delete, rename…) are switched off while a file tab is active
 
@@ -46,12 +48,13 @@ PdfRenderer)
 - *Edit* opens the drawing in ARMA CAD, if it is installed
 
 **Text and technical files**
-- Markdown shown formatted (the source one click away), code, configuration
-  and data (JSON, YAML, XML, INI, TOML, logs, diffs…) with line numbers and
-  colours; the encoding is recognised — files from Polish Windows (CP1250)
-  read correctly
+- edited in the editor of Kate (KTextEditor) right in the tab: line numbers,
+  colours, undo, search and replace; *Save* or Ctrl+S writes the file back
+- Markdown shown formatted, *Edit* switches to the source; code,
+  configuration and data (JSON, YAML, XML, INI, TOML, logs, diffs…)
+- the encoding is recognised and kept — files from Polish Windows (CP1250)
+  read and save correctly
 - an outline in the side panel: Markdown headings, classes and functions
-- search with all matches marked; line wrapping
 
 **Spreadsheets and tables**
 - XLSX with sheet tabs, merged cells, bold, column widths and number formats

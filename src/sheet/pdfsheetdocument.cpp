@@ -6,6 +6,8 @@
 
 #include "pdfsheetdocument.h"
 
+#include <QFileInfo>
+
 #include "cad/caddocument.h"
 #include "mupdfstructure.h"
 
@@ -351,7 +353,9 @@ QList<SheetComment> PdfSheetDocument::comments()
 
 bool PdfSheetDocument::canAnnotate() const
 {
-    return true;
+    // A read-only file (also the copy of a file from inside an archive) cannot
+    // take comments.
+    return QFileInfo(m_fileName).isWritable();
 }
 
 bool PdfSheetDocument::addComment(int page, QPointF at, const QString &text, const QString &author)

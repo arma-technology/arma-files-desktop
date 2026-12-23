@@ -7,8 +7,11 @@
 #ifndef CONTENT_VIEWER_H
 #define CONTENT_VIEWER_H
 
+#include <QList>
 #include <QUrl>
 #include <QWidget>
+
+class QAction;
 
 /**
  * A viewer shown in a file tab by DolphinFileViewer: sheets (PDF, CAD),
@@ -46,9 +49,27 @@ public:
         return true;
     }
 
+    /** What is not saved, for the question before closing (a rich text). */
+    virtual QString unsavedChangesText() const
+    {
+        return QString();
+    }
+
+    /**
+     * Actions of the viewer with shortcuts (an embedded editor); the window
+     * switches off its own actions with the same shortcuts while it is shown.
+     */
+    virtual QList<QAction *> shortcutActions() const
+    {
+        return {};
+    }
+
 Q_SIGNALS:
     /** The file was read (@p ok) or could not be (@p error). */
     void loaded(bool ok, const QString &error);
+
+    /** sidePanel() is another widget now (it appeared after loading). */
+    void sidePanelChanged();
 };
 
 #endif

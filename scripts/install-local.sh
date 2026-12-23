@@ -18,7 +18,7 @@ WITH_DWG=1
 
 echo "== Packages needed for building (sudo)"
 sudo apt-get build-dep -y dolphin
-sudo apt-get install -y ninja-build qt6-pdf-dev qt6-multimedia-dev libmupdf-dev libkf6archive-dev libkf6syntaxhighlighting-dev gettext curl
+sudo apt-get install -y ninja-build qt6-pdf-dev qt6-multimedia-dev libmupdf-dev libkf6archive-dev libkf6texteditor-dev kio-extras gettext curl
 
 echo "== Building into $PREFIX"
 cmake -S "$SOURCE" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX="$PREFIX" -DBUILD_TESTING=OFF

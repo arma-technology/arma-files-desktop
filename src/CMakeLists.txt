@@ -510,12 +510,9 @@ target_link_libraries(dolphinstatic
     Qt6::Pdf
     Qt6::Concurrent
     KF6::Archive
+    KF6::TextEditor
     ${MUPDF_LIBRARY}
 )
-
-if(HAVE_SYNTAX_HIGHLIGHTING)
-    target_link_libraries(dolphinstatic KF6::SyntaxHighlighting)
-endif()
 
 if(HAVE_PACKAGEKIT)
     target_link_libraries(

@@ -638,6 +638,8 @@ private Q_SLOTS:
      * places, or brings the places back if @p panel is nullptr.
      */
     void showFileSidePanel(QWidget *panel);
+    /** Switches off folder actions and those with the shortcuts of @p viewer. */
+    void lockFolderActions(DolphinFileViewer *viewer);
     void animateDockWidth(QDockWidget *dock, int width);
 
     /**

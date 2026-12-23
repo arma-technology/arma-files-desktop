@@ -22,6 +22,8 @@ rozpoznawanie skali, te same komentarze.
   w karcie* jest w menu kontekstowym każdego pliku, który przeglądarka pokaże
 - *Ustawienia → Pliki w kartach*: PDF, obrazy, rysunki CAD, pliki tekstowe
   i arkusze osobno — w karcie albo w programie
+- archiwa (ZIP, TAR…) otwierają się jak foldery, a pliki w nich też w kartach
+  (tylko do odczytu)
 - karty z plikami wracają po ponownym uruchomieniu; działania na ukrytym
   folderze (zaznacz wszystko, usuń, zmień nazwę…) są wyłączone w karcie z plikiem
 
@@ -43,12 +45,13 @@ rozpoznawanie skali, te same komentarze.
 - *Edytuj* otwiera rysunek w ARMA CAD, jeśli jest zainstalowany
 
 **Pliki tekstowe i techniczne**
-- Markdown sformatowany (źródło jednym kliknięciem), kod, konfiguracja i dane
-  (JSON, YAML, XML, INI, TOML, logi, diffy…) z numerami wierszy i kolorami;
-  kodowanie rozpoznawane — pliki z polskiego Windowsa (CP1250) czytają się
-  poprawnie
+- edycja w edytorze Kate (KTextEditor) wprost w karcie: numery wierszy,
+  kolory, cofanie, szukanie i zamiana; *Zapisz* albo Ctrl+S zapisuje plik
+- Markdown sformatowany, *Edytuj* przełącza na źródło; kod, konfiguracja
+  i dane (JSON, YAML, XML, INI, TOML, logi, diffy…)
+- kodowanie rozpoznawane i zachowywane — pliki z polskiego Windowsa (CP1250)
+  czytają się i zapisują poprawnie
 - spis w panelu bocznym: nagłówki Markdown, klasy i funkcje
-- wyszukiwanie z zaznaczeniem wszystkich wystąpień; zawijanie wierszy
 
 **Arkusze i tabele**
 - XLSX z zakładkami arkuszy, scalonymi komórkami, pogrubieniem, szerokościami

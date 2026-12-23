@@ -2824,6 +2824,8 @@ void DolphinMainWindow::slotCurrentFileViewerChanged(DolphinFileViewer *viewer)
         connect(viewer, &DolphinFileViewer::sidePanelChanged, this, [this, viewer]() {
             if (viewer == m_currentFileViewer) {
                 showFileSidePanel(viewer->sidePanel());
+                // The actions of an editor exist only once the file is read.
+                lockFolderActions(viewer);
             }
         });
     }
@@ -2846,6 +2848,11 @@ void DolphinMainWindow::slotCurrentFileViewerChanged(DolphinFileViewer *viewer)
         m_mergedPart = part;
     }
 
+    lockFolderActions(viewer);
+}
+
+void DolphinMainWindow::lockFolderActions(DolphinFileViewer *viewer)
+{
     // Actions working on the selected items or the folder of the hidden view.
     // Leaving them enabled would e.g. let Ctrl+A followed by Delete trash files
     // the user cannot see.
@@ -2892,10 +2899,20 @@ void DolphinMainWindow::slotCurrentFileViewerChanged(DolphinFileViewer *viewer)
 
     // Shortcuts of the viewer win over Dolphin's.
     QSet<QKeySequence> partShortcuts;
+    KParts::ReadOnlyPart *part = viewer->part();
     const auto partActions = part ? part->actionCollection()->actions() : QList<QAction *>();
     for (const QAction *action : partActions) {
         for (const QKeySequence &shortcut : action->shortcuts()) {
             partShortcuts.insert(shortcut);
+        }
+    }
+    // An embedded editor: Ctrl+Z undoes the typing, not the last file
+    // operation, and Backspace deletes a character instead of going back.
+    QSet<QKeySequence> editorShortcuts;
+    const auto editorActions = viewer->shortcutActions();
+    for (const QAction *action : editorActions) {
+        for (const QKeySequence &shortcut : action->shortcuts()) {
+            editorShortcuts.insert(shortcut);
         }
     }
 
@@ -2903,12 +2920,14 @@ void DolphinMainWindow::slotCurrentFileViewerChanged(DolphinFileViewer *viewer)
     const auto actions = actionCollection()->actions();
     for (QAction *action : actions) {
         bool lock = folderActions.contains(action->objectName());
+        bool editorLock = false;
         const auto shortcuts = action->shortcuts();
         for (const QKeySequence &shortcut : shortcuts) {
             lock = lock || partShortcuts.contains(shortcut);
+            editorLock = editorLock || editorShortcuts.contains(shortcut);
         }
-        // Back closes the file tab, see goBack().
-        if (lock && action->objectName() != QLatin1String("go_back")) {
+        // Back closes the file tab, see goBack(); not while typing in an editor.
+        if (editorLock || (lock && action->objectName() != QLatin1String("go_back"))) {
             locked.append(action);
         }
     }

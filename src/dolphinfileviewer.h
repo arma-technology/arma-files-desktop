@@ -10,8 +10,11 @@
 #include <KFileItem>
 
 #include <QPointer>
+#include <QTemporaryDir>
 #include <QUrl>
 #include <QWidget>
+
+#include <memory>
 
 class QAction;
 class QHBoxLayout;
@@ -70,6 +73,9 @@ public:
      */
     bool confirmClose();
 
+    /** Actions of the viewer with shortcuts that the window has to give way to. */
+    QList<QAction *> shortcutActions() const;
+
 public Q_SLOTS:
     /** Opens the file in the application that Dolphin would normally use. */
     void openExternally();
@@ -82,6 +88,10 @@ Q_SIGNALS:
     void sidePanelChanged();
 
 private:
+    /** Copies a file that is not local, then shows the copy. */
+    void openCopy(const QUrl &url, const QString &mimeType);
+
+    std::unique_ptr<QTemporaryDir> m_copyDir;
     QUrl m_url;
     QString m_mimeType;
     QPointer<KParts::ReadOnlyPart> m_part;

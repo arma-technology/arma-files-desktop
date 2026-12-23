@@ -108,16 +108,8 @@ find_package(KF6 ${KF6_MIN_VERSION} OPTIONAL_COMPONENTS
     DocTools
 )
 
-# Text viewer: reading .xlsx (KArchive) and colouring code (optional).
-find_package(KF6 ${KF6_MIN_VERSION} REQUIRED COMPONENTS Archive)
-find_package(KF6SyntaxHighlighting ${KF6_MIN_VERSION})
-set_package_properties(KF6SyntaxHighlighting PROPERTIES
-                       TYPE RECOMMENDED
-                       PURPOSE "Colours code and data files shown in a tab"
-                      )
-if(KF6SyntaxHighlighting_FOUND)
-    set(HAVE_SYNTAX_HIGHLIGHTING TRUE)
-endif()
+# Text files are edited in the editor of Kate (KTextEditor); .xlsx is read with KArchive.
+find_package(KF6 ${KF6_MIN_VERSION} REQUIRED COMPONENTS Archive TextEditor)
 
 find_package(PackageKitQt6)
 set_package_properties(PackageKitQt6

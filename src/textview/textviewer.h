@@ -11,37 +11,22 @@
 #include "textprofile.h"
 
 #include <QFutureWatcher>
-#include <QPlainTextEdit>
 #include <QPointer>
 
+class QAction;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 class QStackedWidget;
 class QTextBrowser;
+class QTimer;
 class QToolButton;
 
-/** Plain text view with line numbers in a margin. */
-class CodeView : public QPlainTextEdit
+namespace KTextEditor
 {
-    Q_OBJECT
-
-public:
-    explicit CodeView(QWidget *parent = nullptr);
-
-    int lineNumberAreaWidth() const;
-    void paintLineNumbers(QPaintEvent *event);
-
-    /** Shows @p line (from zero) at the top third of the view. */
-    void goToLine(int line);
-
-protected:
-    void resizeEvent(QResizeEvent *event) override;
-
-private:
-    void updateMargin();
-    QWidget *m_lineNumbers;
-};
+class Document;
+class View;
+}
 
 /**
  * Search field under a view: the next match with Enter or F3, the previous
@@ -74,11 +59,12 @@ private:
 };
 
 /**
- * Viewer of text and technical files ported from ARMA Files: the encoding is
- * recognised, lines are numbered, code and data are coloured, Markdown is
- * shown formatted, and Markdown headings or declarations in code make an
- * outline in the side panel. A reader on purpose, not an editor — editing
- * stays in Kate ("Open in…").
+ * Text and technical files ported from ARMA Files, edited in the editor of
+ * Kate (KTextEditor): the encoding is recognised (CP1250 files from Polish
+ * Windows too), lines are numbered and coloured, Markdown is shown formatted
+ * with the source one click away, and Markdown headings or declarations in
+ * code make an outline in the side panel. Changes are saved with Ctrl+S or
+ * the Save button; files inside archives open read-only.
  */
 class TextViewer : public ContentViewer
 {
@@ -93,40 +79,49 @@ public:
     void openFile(const QUrl &url, const QString &mimeType) override;
     QWidget *sidePanel() const override;
     QWidget *toolBar() const override;
+    bool hasUnsavedChanges() const override;
+    bool save() override;
+    QString unsavedChangesText() const override;
+    QList<QAction *> shortcutActions() const override;
 
 private:
-    struct Loaded {
-        TextDocument document;
-        QList<OutlineEntry> outline;
+    struct Detected {
+        QString encoding;
         QString error;
     };
 
-    void setUp(const Loaded &result);
+    void setUp(const QString &encoding);
+    void documentLoaded();
     void showError(const QString &error);
     QWidget *createToolBar();
-    QWidget *createOutline();
+    void updateInfo();
+    void updateOutline();
     void setFormatted(bool formatted);
     void goToEntry(int index);
+    void openSearch();
     void search(const QString &text, bool backward = false, bool fromStart = false);
     void highlightMatches(const QString &text);
-    void openSearch();
-    void closeSearch();
 
     QUrl m_url;
     TextProfile m_profile;
-    TextDocument m_document;
+    QString m_encoding;
     QList<OutlineEntry> m_outline;
-    QFutureWatcher<Loaded> m_loading;
+    QFutureWatcher<Detected> m_detecting;
     QStackedWidget *m_stack;
     QLabel *m_status;
-    CodeView *m_code;
+    KTextEditor::Document *m_document = nullptr;
+    KTextEditor::View *m_view = nullptr;
     QTextBrowser *m_markdown = nullptr;
     FindBar *m_findBar;
+    QTimer *m_outlineTimer;
     QPointer<QWidget> m_toolBar;
     QPointer<QWidget> m_sidePanel;
+    QPointer<QListWidget> m_outlineList;
+    QPointer<QLabel> m_info;
+    QPointer<QToolButton> m_saveButton;
     QPointer<QToolButton> m_formattedButton;
     QPointer<QToolButton> m_wrapButton;
-    QObject *m_highlighter = nullptr;
+    bool m_formatted = false;
 };
 
 #endif
