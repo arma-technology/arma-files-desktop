@@ -19,6 +19,7 @@ class QLineEdit;
 class QStackedWidget;
 class QTabBar;
 class QTableView;
+class QTimer;
 class SheetModel;
 
 /**
@@ -51,6 +52,14 @@ private:
     void showSheet(int index);
     void updateCellLine();
     void search(const QString &text, bool backward = false, bool fromCurrent = false);
+    void findMatches(const QString &text);
+
+    /** A found cell. */
+    struct Position {
+        int sheet;
+        int row;
+        int column;
+    };
 
     QUrl m_url;
     QString m_kind;
@@ -65,6 +74,9 @@ private:
     SheetModel *m_model;
     QTabBar *m_tabs;
     FindBar *m_findBar;
+    QTimer *m_searchTimer; ///< Typing: the search waits for a pause.
+    QString m_matchesText; ///< What m_matches were searched for.
+    QList<Position> m_matches;
     QPointer<QWidget> m_toolBar;
 };
 

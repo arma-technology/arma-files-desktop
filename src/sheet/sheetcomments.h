@@ -76,14 +76,14 @@ private:
 /**
  * One click on a page does something there: places a note or a photo,
  * or moves a comment. @p act gets the page and the point; @p done is called
- * when the tool is finished (also when cancelled with Esc).
+ * when the tool is finished, with false if nothing changed (cancelled with Esc).
  */
 class SheetClickTool : public SheetTool
 {
 public:
-    using Action = std::function<void(int page, QPointF point)>;
+    using Action = std::function<bool(int page, QPointF point)>;
 
-    SheetClickTool(SheetView *view, QSizeF marker, Action act, std::function<void()> done);
+    SheetClickTool(SheetView *view, QSizeF marker, Action act, std::function<void(bool changed)> done);
 
     void paintOverlay(QPainter &painter, const SheetView &view) override;
     void hover(QPointF position, Qt::KeyboardModifiers modifiers) override;
@@ -94,7 +94,7 @@ private:
     SheetView *m_view;
     QSizeF m_marker;
     Action m_act;
-    std::function<void()> m_done;
+    std::function<void(bool)> m_done;
     QPointF m_position;
 };
 

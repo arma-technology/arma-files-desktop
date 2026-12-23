@@ -8,6 +8,7 @@
 
 #include "dolphin_generalsettings.h"
 #include "dolphindebug.h"
+#include "memorytrim.h"
 #include "sheet/sheetdocument.h"
 #include "sheet/sheetviewer.h"
 #include "textview/tableviewer.h"
@@ -32,6 +33,7 @@
 #include <QMimeDatabase>
 #include <QTemporaryDir>
 #include <QToolButton>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace
@@ -93,9 +95,13 @@ DolphinFileViewer::DolphinFileViewer(QWidget *parent)
 
 DolphinFileViewer::~DolphinFileViewer()
 {
+    if (m_copyJob) {
+        m_copyJob->kill(KJob::Quietly);
+    }
     // The part owns its widget; delete it before our layout goes away.
     delete m_part;
     delete m_viewer;
+    trimMemory();
 }
 
 bool DolphinFileViewer::canOpen(const KFileItem &item)
@@ -150,6 +156,11 @@ bool DolphinFileViewer::openFile(const QUrl &url, const QString &mimeType)
     delete m_part;
     delete m_viewer;
     delete m_viewerToolBar;
+    if (m_copyJob) {
+        m_copyJob->kill(KJob::Quietly);
+    }
+    delete m_copyStatus;
+    m_openWhenShown = nullptr;
 
     m_url = url;
     m_mimeType = mimeType;
@@ -194,10 +205,18 @@ bool DolphinFileViewer::openFile(const QUrl &url, const QString &mimeType)
         connect(m_viewer, &ContentViewer::sidePanelChanged, this, &DolphinFileViewer::sidePanelChanged);
         static_cast<QVBoxLayout *>(layout())->addWidget(m_viewer, 1);
         setFocusProxy(m_viewer);
-        if (needsLocalFile && !url.isLocalFile()) {
-            openCopy(url, mimeType);
+        auto open = [this, url, mimeType, needsLocalFile]() {
+            if (needsLocalFile && !url.isLocalFile()) {
+                openCopy(url, mimeType);
+            } else {
+                m_viewer->openFile(url, mimeType);
+            }
+        };
+        if (isVisible()) {
+            open();
         } else {
-            m_viewer->openFile(url, mimeType);
+            // Tabs of a restored session are read when they are looked at.
+            m_openWhenShown = open;
         }
         return true;
     }
@@ -218,6 +237,21 @@ bool DolphinFileViewer::openFile(const QUrl &url, const QString &mimeType)
     return m_part->openUrl(url);
 }
 
+void DolphinFileViewer::showEvent(QShowEvent *event)
+{
+    QWidget::showEvent(event);
+    // Restoring a session shows every tab for a moment; only the one that
+    // stays in view is read.
+    QTimer::singleShot(0, this, [this]() {
+        if (!isVisible()) {
+            return;
+        }
+        if (const auto open = std::exchange(m_openWhenShown, nullptr)) {
+            open();
+        }
+    });
+}
+
 void DolphinFileViewer::openCopy(const QUrl &url, const QString &mimeType)
 {
     m_copyDir = std::make_unique<QTemporaryDir>();
@@ -227,7 +261,9 @@ void DolphinFileViewer::openCopy(const QUrl &url, const QString &mimeType)
     status->setAlignment(Qt::AlignCenter);
     static_cast<QVBoxLayout *>(layout())->insertWidget(layout()->indexOf(m_viewer), status, 1);
     m_viewer->hide();
+    m_copyStatus = status;
     KIO::FileCopyJob *job = KIO::file_copy(url, copy, -1, KIO::HideProgressInfo | KIO::Overwrite);
+    m_copyJob = job;
     KJobWidgets::setWindow(job, this);
     connect(job, &KJob::result, this, [this, job, copy, mimeType, status]() {
         if (!m_viewer) {
@@ -270,9 +306,14 @@ QList<QAction *> DolphinFileViewer::shortcutActions() const
     return m_viewer ? m_viewer->shortcutActions() : QList<QAction *>();
 }
 
+bool DolphinFileViewer::hasUnsavedChanges() const
+{
+    return m_viewer && m_viewer->hasUnsavedChanges();
+}
+
 bool DolphinFileViewer::confirmClose()
 {
-    if (!m_viewer || !m_viewer->hasUnsavedChanges()) {
+    if (!hasUnsavedChanges()) {
         return true;
     }
     QString text = m_viewer->unsavedChangesText();

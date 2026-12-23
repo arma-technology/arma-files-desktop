@@ -37,6 +37,8 @@ namespace
 {
 /** More marked matches than this make scrolling slow and tell nothing more. */
 constexpr int MarkedMatchLimit = 2000;
+/** Longer texts are searched for declarations and headings on a thread. */
+constexpr qsizetype BackgroundOutlineSize = 200'000;
 
 QToolButton *toolButton(const QString &icon, const QString &text, QWidget *parent)
 {
@@ -183,6 +185,9 @@ TextViewer::TextViewer(QWidget *parent)
         updateInfo();
     });
 
+    connect(&m_outlining, &QFutureWatcher<QList<OutlineEntry>>::finished, this, [this]() {
+        showOutline(m_outlining.result());
+    });
     connect(&m_detecting, &QFutureWatcher<Detected>::finished, this, [this]() {
         const Detected detected = m_detecting.result();
         if (detected.error.isEmpty()) {
@@ -211,7 +216,7 @@ TextViewer::TextViewer(QWidget *parent)
 
 TextViewer::~TextViewer()
 {
-    m_detecting.waitForFinished();
+    // The threads do not touch the viewer, so nothing waits for them.
     delete m_sidePanel;
     delete m_toolBar;
     // The view before its document.
@@ -246,16 +251,18 @@ void TextViewer::openFile(const QUrl &url, const QString &mimeType)
     const QString fileName = url.toLocalFile();
     m_detecting.setFuture(QtConcurrent::run([fileName]() {
         Detected detected;
-        TextDocument document;
-        if (TextReader::readFile(fileName, &document, &detected.error)) {
-            detected.encoding = document.encoding;
-        }
+        TextReader::detectEncoding(fileName, &detected.encoding, &detected.error);
         return detected;
     }));
 }
 
 void TextViewer::showError(const QString &error)
 {
+    // The editor may tell about one failure twice.
+    if (m_failed) {
+        return;
+    }
+    m_failed = true;
     m_status->setText(i18nc("@info", "The file cannot be shown here: %1", error));
     m_stack->setCurrentWidget(m_status);
     Q_EMIT loaded(false, error);
@@ -443,7 +450,20 @@ void TextViewer::updateOutline()
     if (!m_profile.outlineable()) {
         return;
     }
-    m_outline = TextOutline::of(m_document->text(), m_profile);
+    const QString text = m_document->text();
+    if (text.size() < BackgroundOutlineSize) {
+        m_outlining.setFuture({});
+        showOutline(TextOutline::of(text, m_profile));
+    } else {
+        m_outlining.setFuture(QtConcurrent::run([text, profile = m_profile]() {
+            return TextOutline::of(text, profile);
+        }));
+    }
+}
+
+void TextViewer::showOutline(const QList<OutlineEntry> &outline)
+{
+    m_outline = outline;
     if (!m_sidePanel) {
         if (m_outline.isEmpty()) {
             return;

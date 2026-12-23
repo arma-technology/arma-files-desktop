@@ -69,6 +69,10 @@ class SheetView : public QAbstractScrollArea
 
 public:
     SheetView(SheetDocument *document, SheetRenderer *renderer, QWidget *parent = nullptr);
+    ~SheetView() override;
+
+    /** Pixels of the page images this view keeps in memory. */
+    qint64 cachedPixels() const;
 
     int pageCount() const;
     int currentPage() const;
@@ -121,6 +125,8 @@ Q_SIGNALS:
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void scrollContentsBy(int dx, int dy) override;
     bool viewportEvent(QEvent *event) override;
@@ -171,7 +177,13 @@ private:
     void requestBase(int page);
     void scheduleDetails();
     void requestDetails();
-    void evictImages();
+    bool isPageInView(int page) const;
+    /** Drops queued renders of pages that scrolled away before their turn. */
+    void cancelUnseen();
+    /** Hidden (another tab is shown): keeps only the picture of the current page. */
+    void releaseImages();
+    /** Keeps the images of all views together within the limit. */
+    static void evictImages();
 
     SheetDocument *m_document;
     SheetRenderer *m_renderer;
@@ -187,7 +199,9 @@ private:
     QHash<int, RenderedImage> m_details;
     QHash<QString, quint64> m_pending;
     QHash<QString, QSize> m_pendingSize;
+    QHash<QString, QRect> m_pendingClip;
     QTimer m_detailTimer;
+    QTimer m_releaseTimer;
     int m_generation = 0;
 
     bool m_dragging = false;

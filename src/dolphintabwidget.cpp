@@ -92,6 +92,15 @@ void DolphinTabWidget::saveProperties(KConfigGroup &group) const
     }
 }
 
+DolphinTabWidget::~DolphinTabWidget()
+{
+    // The pages outlive the members they are tracked in.
+    const auto pages = findChildren<DolphinTabPage *>();
+    for (DolphinTabPage *page : pages) {
+        disconnect(page, &QObject::destroyed, this, nullptr);
+    }
+}
+
 void DolphinTabWidget::readProperties(const KConfigGroup &group)
 {
     const int tabCount = group.readEntry("Tab Count", 0);
@@ -315,7 +324,9 @@ void DolphinTabWidget::openFiles(const QList<QUrl> &files, bool splitView)
 bool DolphinTabWidget::confirmCloseFileTabs()
 {
     for (int i = 0; i < count(); ++i) {
-        if (DolphinFileViewer *viewer = tabPageAt(i)->fileViewer()) {
+        DolphinFileViewer *viewer = tabPageAt(i)->fileViewer();
+        // Only what is asked about is shown: the session keeps the active tab.
+        if (viewer && viewer->hasUnsavedChanges()) {
             setCurrentIndex(i);
             if (!viewer->confirmClose()) {
                 return false;

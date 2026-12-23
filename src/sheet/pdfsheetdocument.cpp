@@ -11,19 +11,32 @@
 #include "cad/caddocument.h"
 #include "mupdfstructure.h"
 
+#include "../cachedir.h"
+#include "dolphindebug.h"
+
 #include <KLocalizedString>
 
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QHash>
+#include <QSet>
 #include <QDir>
 #include <QFile>
 #include <QLocale>
 #include <QPainter>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QPdfDocument>
 #include <QPdfDocumentRenderOptions>
 #include <QPdfSelection>
+
+#include <algorithm>
+
+namespace
+{
+/** Pages whose lines are kept; a dense drawing takes tens of megabytes each. */
+constexpr int MaxGeometryPages = 4;
+}
 
 std::unique_ptr<SheetDocument> SheetDocument::open(const QString &fileName, const QString &mimeType, QString *error)
 {
@@ -66,7 +79,7 @@ PdfSheetDocument::PdfSheetDocument()
 
 PdfSheetDocument::~PdfSheetDocument()
 {
-    delete m_pdf;
+    discard(m_pdf);
 }
 
 bool PdfSheetDocument::load(const QString &fileName, QString *error)
@@ -124,6 +137,7 @@ QString PdfSheetDocument::pageLabel(int page) const
 
 QImage PdfSheetDocument::render(int page, QSize pageSize, QRect clip)
 {
+    updateRenderCopy();
     QMutexLocker locker(&m_pdfMutex);
     QPdfDocumentRenderOptions options;
     options.setRenderFlags(QPdfDocumentRenderOptions::RenderFlag::Annotations);
@@ -182,8 +196,8 @@ QList<SheetMatch> PdfSheetDocument::search(int page, const QString &needle)
         return out;
     };
     const QString wanted = normalize(needle);
-    for (const MuPdfStructure::Annotation &a : m_structure->annotations()) {
-        if (a.shx && a.page == page && normalize(a.contents).contains(wanted)) {
+    for (const MuPdfStructure::Annotation &a : m_structure->annotations(page)) {
+        if (a.shx && normalize(a.contents).contains(wanted)) {
             matches.append(SheetMatch{page, {a.rect}});
         }
     }
@@ -194,8 +208,10 @@ std::shared_ptr<const SnapGeometry> PdfSheetDocument::snapGeometry(int page)
 {
     {
         QMutexLocker locker(&m_cacheMutex);
-        if (const auto it = m_geometry.constFind(page); it != m_geometry.constEnd()) {
-            return it.value();
+        for (const auto &[known, geometry] : std::as_const(m_geometry)) {
+            if (known == page) {
+                return geometry;
+            }
         }
         if (!m_structure) {
             m_structure = std::make_unique<MuPdfStructure>(m_fileName);
@@ -203,7 +219,10 @@ std::shared_ptr<const SnapGeometry> PdfSheetDocument::snapGeometry(int page)
     }
     auto geometry = m_structure->geometry(page);
     QMutexLocker locker(&m_cacheMutex);
-    m_geometry.insert(page, geometry);
+    m_geometry.append({page, geometry});
+    if (m_geometry.size() > MaxGeometryPages) {
+        m_geometry.removeFirst();
+    }
     return geometry;
 }
 
@@ -235,6 +254,7 @@ std::optional<SheetScale> PdfSheetDocument::detectScale(int page)
 QList<SheetLayer> PdfSheetDocument::layers() const
 {
     QList<SheetLayer> out;
+    QMutexLocker locker(&m_layersMutex);
     for (const MuPdfStructureLayer &layer : m_layers) {
         out.append(SheetLayer{layer.name, qRgb(0x90, 0x90, 0x90), layer.on});
     }
@@ -243,42 +263,58 @@ QList<SheetLayer> PdfSheetDocument::layers() const
 
 void PdfSheetDocument::setLayerVisible(int index, bool visible)
 {
-    if (index < 0 || index >= m_layers.size() || m_layers[index].on == visible) {
-        return;
+    {
+        QMutexLocker locker(&m_layersMutex);
+        if (index < 0 || index >= m_layers.size() || m_layers[index].on == visible) {
+            return;
+        }
+        m_layers[index].on = visible;
     }
-    m_layers[index].on = visible;
     refreshRendering();
 }
 
 void PdfSheetDocument::refreshRendering()
 {
-    if (!m_copies) {
-        m_copies = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/dolphin-arma-pdf-XXXXXX"));
-    }
-    QList<bool> on;
-    for (const MuPdfStructureLayer &layer : std::as_const(m_layers)) {
-        on.append(layer.on);
-    }
-    const QString path = m_copies->filePath(QStringLiteral("render-%1.pdf").arg(m_copyCounter++));
-    if (!m_structure->writeRenderCopy(path, on)) {
+    m_copyOutdated = true;
+}
+
+void PdfSheetDocument::updateRenderCopy()
+{
+    QMutexLocker copyLocker(&m_copyMutex);
+    if (!m_copyOutdated.exchange(false)) {
         return;
     }
+    QList<bool> on;
+    {
+        QMutexLocker locker(&m_layersMutex);
+        for (const MuPdfStructureLayer &layer : std::as_const(m_layers)) {
+            on.append(layer.on);
+        }
+    }
+    const QTemporaryDir directory(cacheDirTemplate());
+    const QString path = directory.filePath(QStringLiteral("render.pdf"));
     auto copy = new QPdfDocument;
-    if (copy->load(path) != QPdfDocument::Error::None) {
+    if (!directory.isValid() || !m_structure->writeRenderCopy(path, on) || copy->load(path) != QPdfDocument::Error::None) {
+        qCWarning(DolphinDebug) << "Cannot draw the changes of" << m_fileName;
         delete copy;
         return;
     }
-    QPdfDocument *old;
-    {
-        QMutexLocker locker(&m_pdfMutex);
-        old = m_pdf;
-        m_pdf = copy;
+    // PDFium reads the open file on demand; its name is not needed any more,
+    // so nothing stays on the disk even if the program is killed.
+    QFile::remove(path);
+    copy->moveToThread(QCoreApplication::instance()->thread());
+    QMutexLocker locker(&m_pdfMutex);
+    discard(std::exchange(m_pdf, copy));
+}
+
+void PdfSheetDocument::discard(QPdfDocument *document)
+{
+    // The last owner of a document can be a worker thread.
+    if (document->thread() == QThread::currentThread()) {
+        delete document;
+    } else {
+        document->deleteLater();
     }
-    delete old;
-    if (!m_lastCopy.isEmpty()) {
-        QFile::remove(m_lastCopy);
-    }
-    m_lastCopy = path;
 }
 
 QList<SheetComment> PdfSheetDocument::comments()
@@ -378,7 +414,26 @@ bool PdfSheetDocument::addMeasurement(const Measurement &measurement, const QStr
 
 bool PdfSheetDocument::deleteComment(int id)
 {
-    if (!m_structure->deleteAnnotation(id)) {
+    const QList<MuPdfStructure::Annotation> annotations = m_structure->annotations();
+    QSet<int> objects;
+    QList<int> ids{id};
+    for (const MuPdfStructure::Annotation &a : annotations) {
+        if (a.id == id && a.object > 0) {
+            objects.insert(a.object);
+        }
+    }
+    // Replies point at the object they answer; follow them down.
+    for (bool grown = true; grown;) {
+        grown = false;
+        for (const MuPdfStructure::Annotation &a : annotations) {
+            if (a.object > 0 && a.replyTo > 0 && objects.contains(a.replyTo) && !objects.contains(a.object)) {
+                objects.insert(a.object);
+                ids.append(a.id);
+                grown = true;
+            }
+        }
+    }
+    if (!m_structure->deleteAnnotations(ids)) {
         return false;
     }
     refreshRendering();
@@ -435,7 +490,12 @@ bool PdfSheetDocument::isDirty()
     return m_structure->isDirty();
 }
 
-bool PdfSheetDocument::save(QString *error)
+bool PdfSheetDocument::changedOnDisk()
 {
-    return m_structure->save(error);
+    return m_structure->changedOnDisk();
+}
+
+bool PdfSheetDocument::save(QString *error, const QString &fileName)
+{
+    return m_structure->save(error, fileName);
 }

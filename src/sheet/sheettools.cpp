@@ -9,6 +9,7 @@
 #include "sheetcomments.h"
 
 #include <KLocalizedString>
+#include <KMessageBox>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -44,6 +45,9 @@ const QColor ActiveMatchOutline(0xE6, 0x51, 0x00);
 
 /** Snap radius on screen, as in ARMA Files. */
 constexpr qreal SnapRadius = 22;
+
+/** Pages whose lines are kept for snapping. */
+constexpr int MaxGeometryPages = 4;
 
 QToolButton *barButton(const QString &icon, const QString &toolTip, QWidget *parent)
 {
@@ -177,13 +181,12 @@ QString snapLabel(SnapKind kind)
 
 // ---------------------------------------------------------------- search
 
-SheetSearch::SheetSearch(SheetDocument *document, SheetView *view, QWidget *parent)
+SheetSearch::SheetSearch(std::shared_ptr<SheetDocument> document, SheetView *view, QWidget *parent)
     : QWidget(parent)
-    , m_document(document)
+    , m_document(std::move(document))
     , m_view(view)
     , m_field(new QLineEdit(this))
     , m_label(new QLabel(this))
-    , m_generation(std::make_shared<std::atomic<int>>(0))
 {
     makeBar(this);
     auto layout = new QHBoxLayout(this);
@@ -212,11 +215,6 @@ SheetSearch::SheetSearch(SheetDocument *document, SheetView *view, QWidget *pare
     hide();
 }
 
-SheetSearch::~SheetSearch()
-{
-    stop();
-}
-
 void SheetSearch::open()
 {
     show();
@@ -237,8 +235,8 @@ void SheetSearch::close()
 
 void SheetSearch::stop()
 {
-    ++*m_generation;
-    m_future.waitForFinished();
+    // A page being searched now is finished in the background and dropped.
+    ++m_generation;
     m_running = false;
 }
 
@@ -249,51 +247,43 @@ void SheetSearch::start()
     m_current = -1;
     m_searchedPages = 0;
     const QString needle = m_field->text().trimmed();
-    if (needle.isEmpty()) {
+    if (needle.isEmpty() || m_view->pageCount() == 0) {
         updateLabel();
         m_view->viewport()->update();
         return;
     }
-
     m_running = true;
-    const int generation = *m_generation;
-    const int startPage = m_view->currentPage();
-    const int pageCount = m_view->pageCount();
-    auto shared = m_generation;
-    SheetDocument *document = m_document;
-    m_future = QtConcurrent::run([=, this]() {
-        for (int page = 0; page < pageCount; ++page) {
-            if (*shared != generation) {
-                return;
-            }
-            const QList<SheetMatch> found = document->search(page, needle);
-            QMetaObject::invokeMethod(
-                this,
-                [=, this]() {
-                    if (*m_generation != generation) {
-                        return;
-                    }
-                    m_matches.append(found);
-                    m_searchedPages = page + 1;
-                    // Jump to the first hit at or after the page in view.
-                    if (m_current < 0 && !found.isEmpty() && page >= startPage) {
-                        m_current = m_matches.size() - found.size();
-                        showCurrent();
-                    }
-                    if (page == pageCount - 1) {
-                        m_running = false;
-                        if (m_current < 0 && !m_matches.isEmpty()) {
-                            m_current = 0;
-                            showCurrent();
-                        }
-                    }
-                    updateLabel();
-                    m_view->viewport()->update();
-                },
-                Qt::QueuedConnection);
-        }
-    });
+    searchPage(0, needle, m_view->currentPage());
     updateLabel();
+}
+
+void SheetSearch::searchPage(int page, const QString &needle, int startPage)
+{
+    QtConcurrent::run([document = m_document, page, needle]() {
+        return document->search(page, needle);
+    }).then(this, [this, page, needle, startPage, generation = m_generation](const QList<SheetMatch> &found) {
+        if (m_generation != generation) {
+            return;
+        }
+        m_matches.append(found);
+        m_searchedPages = page + 1;
+        // Jump to the first hit at or after the page in view.
+        if (m_current < 0 && !found.isEmpty() && page >= startPage) {
+            m_current = m_matches.size() - found.size();
+            showCurrent();
+        }
+        if (page + 1 < m_view->pageCount()) {
+            searchPage(page + 1, needle, startPage);
+        } else {
+            m_running = false;
+            if (m_current < 0 && !m_matches.isEmpty()) {
+                m_current = 0;
+                showCurrent();
+            }
+        }
+        updateLabel();
+        m_view->viewport()->update();
+    });
 }
 
 void SheetSearch::next()
@@ -393,9 +383,9 @@ void SheetSearch::paintOverlay(QPainter &painter, const SheetView &view)
 
 // ---------------------------------------------------------------- measure
 
-SheetMeasure::SheetMeasure(SheetDocument *document, SheetView *view, QWidget *parent)
+SheetMeasure::SheetMeasure(std::shared_ptr<SheetDocument> document, SheetView *view, QWidget *parent)
     : QWidget(parent)
-    , m_document(document)
+    , m_document(std::move(document))
     , m_view(view)
     , m_readout(new QLabel(this))
     , m_scaleButton(new QToolButton(this))
@@ -489,10 +479,8 @@ SheetMeasure::SheetMeasure(SheetDocument *document, SheetView *view, QWidget *pa
 
 SheetMeasure::~SheetMeasure()
 {
+    // Work in progress shares the document and ends on its own.
     *m_alive = false;
-    for (QFuture<void> &future : m_futures) {
-        future.waitForFinished();
-    }
     if (m_view->tool() == this) {
         m_view->setTool(nullptr);
     }
@@ -523,6 +511,7 @@ void SheetMeasure::startGuide(GuideKind kind, bool on)
 void SheetMeasure::contentChanged()
 {
     // Lines being read now belong to the old state; they are dropped too.
+    ++m_geometryGeneration;
     m_geometry.clear();
     m_loadingGeometry.clear();
     m_recognizingHatching.clear();
@@ -568,30 +557,32 @@ void SheetMeasure::loadGeometry(int page)
         return;
     }
     m_loadingGeometry.insert(page);
-    auto alive = m_alive;
-    SheetDocument *document = m_document;
-    m_futures.append(QtConcurrent::run([=, this]() {
-        auto geometry = document->snapGeometry(page);
-        if (!*alive) {
-            return;
+    QtConcurrent::run([document = m_document, page]() {
+        return document->snapGeometry(page);
+    }).then(this, [this, page, generation = m_geometryGeneration](const std::shared_ptr<const SnapGeometry> &geometry) {
+        if (m_geometryGeneration != generation) {
+            return; // the drawing changed meanwhile
         }
-        QMetaObject::invokeMethod(
-            this,
-            [=, this]() {
-                if (!m_loadingGeometry.remove(page)) {
-                    return; // the drawing changed meanwhile
+        m_loadingGeometry.remove(page);
+        m_geometry.insert(page, geometry);
+        if (m_geometry.size() > MaxGeometryPages) {
+            // The farthest page goes; coming back to it reads it again.
+            int farthest = page;
+            for (auto it = m_geometry.cbegin(); it != m_geometry.cend(); ++it) {
+                if (std::abs(it.key() - page) > std::abs(farthest - page)) {
+                    farthest = it.key();
                 }
-                m_geometry.insert(page, geometry);
-                if (m_edgesOnly->isChecked()) {
-                    recognizeHatching(page);
-                }
-                if (m_active) {
-                    hover(m_lastPosition, m_lastModifiers);
-                    m_view->viewport()->update();
-                }
-            },
-            Qt::QueuedConnection);
-    }));
+            }
+            m_geometry.remove(farthest);
+        }
+        if (m_edgesOnly->isChecked()) {
+            recognizeHatching(page);
+        }
+        if (m_active) {
+            hover(m_lastPosition, m_lastModifiers);
+            m_view->viewport()->update();
+        }
+    });
 }
 
 void SheetMeasure::recognizeHatching(int page)
@@ -602,21 +593,13 @@ void SheetMeasure::recognizeHatching(int page)
     }
     m_recognizingHatching.insert(page);
     updateReadout();
-    auto alive = m_alive;
-    m_futures.append(QtConcurrent::run([=, this]() {
+    QtConcurrent::run([geometry, alive = m_alive]() {
         geometry->recognizeHatching(*alive);
-        if (!*alive) {
-            return;
-        }
-        QMetaObject::invokeMethod(
-            this,
-            [=, this]() {
-                m_recognizingHatching.remove(page);
-                hover(m_lastPosition, m_lastModifiers);
-                m_view->viewport()->update();
-            },
-            Qt::QueuedConnection);
-    }));
+    }).then(this, [this, page]() {
+        m_recognizingHatching.remove(page);
+        hover(m_lastPosition, m_lastModifiers);
+        m_view->viewport()->update();
+    });
 }
 
 void SheetMeasure::detectScale(int page)
@@ -625,23 +608,14 @@ void SheetMeasure::detectScale(int page)
         return;
     }
     m_detectingScales.insert(page);
-    auto alive = m_alive;
-    SheetDocument *document = m_document;
-    m_futures.append(QtConcurrent::run([=, this]() {
-        const std::optional<SheetScale> scale = document->detectScale(page);
-        if (!*alive) {
-            return;
-        }
-        QMetaObject::invokeMethod(
-            this,
-            [=, this]() {
-                m_detectingScales.remove(page);
-                m_detectedScales.insert(page, scale);
-                updateReadout();
-                m_view->viewport()->update();
-            },
-            Qt::QueuedConnection);
-    }));
+    QtConcurrent::run([document = m_document, page]() {
+        return document->detectScale(page);
+    }).then(this, [this, page](const std::optional<SheetScale> &scale) {
+        m_detectingScales.remove(page);
+        m_detectedScales.insert(page, scale);
+        updateReadout();
+        m_view->viewport()->update();
+    });
 }
 
 void SheetMeasure::hover(QPointF position, Qt::KeyboardModifiers modifiers)
@@ -780,15 +754,30 @@ void SheetMeasure::measurementsToFile()
     }
     const QString author = sheetAuthor();
     QList<Measurement> left;
+    int withoutScale = 0;
     for (const Measurement &measurement : std::as_const(m_measurements)) {
-        if (!m_document->addMeasurement(measurement, lengthText(measurement.page, measurement.lengthUnits()), author)) {
+        if (!scaleFor(measurement.page)) {
+            // Its caption would say "set the scale" instead of a length.
+            ++withoutScale;
+            left.append(measurement);
+        } else if (!m_document->addMeasurement(measurement, lengthText(measurement.page, measurement.lengthUnits()), author)) {
             left.append(measurement);
         }
     }
+    const bool written = left.size() < m_measurements.size();
+    const bool failed = left.size() > withoutScale;
     // The written ones are drawn by the document now.
     m_measurements = left;
-    Q_EMIT documentChanged();
+    if (written) {
+        Q_EMIT documentChanged();
+    }
     m_view->viewport()->update();
+    if (failed) {
+        KMessageBox::error(this, i18nc("@info", "Some measurements could not be added to the file."));
+    } else if (withoutScale > 0) {
+        KMessageBox::information(this, i18nc("@info", "The drawing has no scale yet, so the lengths are not known. Set the scale, then add the measurements to the file."));
+        chooseScale();
+    }
 }
 
 void SheetMeasure::undo()

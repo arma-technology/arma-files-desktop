@@ -160,6 +160,7 @@ public:
         return false;
     }
 
+    /** Deletes comment @p id with its whole thread: replies, their replies and done marks. */
     virtual bool deleteComment(int id)
     {
         Q_UNUSED(id)
@@ -217,8 +218,16 @@ public:
         return false;
     }
 
-    virtual bool save(QString *error)
+    /** True if another program changed or replaced the file since it was opened. */
+    virtual bool changedOnDisk()
     {
+        return false;
+    }
+
+    /** Saves the changes into the file, or into @p fileName if it is given. */
+    virtual bool save(QString *error, const QString &fileName = QString())
+    {
+        Q_UNUSED(fileName)
         Q_UNUSED(error)
         return false;
     }

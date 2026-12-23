@@ -70,6 +70,14 @@ QSize SheetThumbnails::sizeHint() const
     return QSize(PictureBox + 4 * spacing() + scrollBar + 2 * frameWidth(), QListWidget::sizeHint().height());
 }
 
+void SheetThumbnails::contentChanged()
+{
+    m_renderer->cancel(QStringLiteral("t"));
+    m_pending.clear();
+    m_done.clear();
+    requestVisible();
+}
+
 void SheetThumbnails::showEvent(QShowEvent *event)
 {
     QListWidget::showEvent(event);
@@ -104,15 +112,22 @@ void SheetThumbnails::requestVisible()
     const QRect view = viewport()->rect();
     const qreal dpr = devicePixelRatioF();
     for (int page = 0; page < count(); ++page) {
-        if (m_done.contains(page) || m_pending.contains(page)) {
-            continue;
-        }
-        const QRect rect = visualItemRect(item(page));
-        // A few pages ahead, so scrolling shows them ready.
-        if (!rect.intersects(view.adjusted(0, -view.height(), 0, view.height()))) {
+        if (m_done.contains(page)) {
             continue;
         }
         const QString key = QStringLiteral("t%1").arg(page);
+        const QRect rect = visualItemRect(item(page));
+        // A few pages ahead, so scrolling shows them ready.
+        if (!rect.intersects(view.adjusted(0, -view.height(), 0, view.height()))) {
+            // Scrolled away before its turn came.
+            if (m_pending.contains(page) && m_renderer->cancelJob(key)) {
+                m_pending.remove(page);
+            }
+            continue;
+        }
+        if (m_pending.contains(page)) {
+            continue;
+        }
         const quint64 serial = m_renderer->request({key, 0, SheetRenderer::Thumbnail, page, pictureSize(page) * dpr, QRect()});
         m_pending.insert(page, serial);
     }

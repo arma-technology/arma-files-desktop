@@ -78,6 +78,21 @@ bool looksBinary(const QByteArray &bytes);
 /** Byte order mark, strict UTF-8, then CP1250. */
 QString decode(const QByteArray &bytes, QString *encoding);
 
+/**
+ * Removes a character cut in half at the end of @p bytes, which are the
+ * beginning of a longer file: half a letter would make valid UTF-8 look like
+ * another encoding.
+ */
+void dropCutCharacter(QByteArray *bytes);
+
+/**
+ * Recognises the encoding as decode() does, but from the whole file however
+ * large, piece by piece: an editor writes the file in this encoding, so the
+ * beginning alone is not enough.
+ * @return False with @p error set if the file is not text or cannot be read.
+ */
+bool detectEncoding(const QString &fileName, QString *encoding, QString *error);
+
 /** @return False with @p error set if the file is not text or cannot be read. */
 bool readFile(const QString &fileName, TextDocument *document, QString *error, qint64 limit = DefaultLimit);
 }

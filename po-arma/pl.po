@@ -1188,3 +1188,87 @@ msgstr "Kopiowanie pliku…"
 msgctxt "@title:window"
 msgid "Unsaved Changes"
 msgstr "Niezapisane zmiany"
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The note could not be added."
+msgstr "Nie udało się dodać notatki."
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The comment could not be moved."
+msgstr "Nie udało się przenieść komentarza."
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@item file name of a copy: original name, number"
+msgid "%1 (comments%2).pdf"
+msgstr "%1 (komentarze%2).pdf"
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@info"
+msgid "<filename>%1</filename> was changed by another program after it was opened here, so it is not overwritten.<nl/>Save your version with the comments as <filename>%2</filename>?"
+msgstr "Plik <filename>%1</filename> został zmieniony przez inny program po otwarciu tutaj, więc nie zostanie nadpisany.<nl/>Zapisać Twoją wersję z komentarzami jako <filename>%2</filename>?"
+
+#: sheet/sheetviewer.cpp
+#, kde-format
+msgctxt "@title:window"
+msgid "The File Has Changed"
+msgstr "Plik się zmienił"
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The comment could not be deleted."
+msgstr "Nie udało się usunąć komentarza."
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The reply could not be added."
+msgstr "Nie udało się dodać odpowiedzi."
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The comment could not be changed."
+msgstr "Nie udało się zmienić komentarza."
+
+#: sheet/sheetcomments.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The outline could not be added."
+msgstr "Nie udało się dodać ramki."
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Some measurements could not be added to the file."
+msgstr "Niektórych pomiarów nie udało się dodać do pliku."
+
+#: sheet/sheettools.cpp
+#, kde-format
+msgctxt "@info"
+msgid "The drawing has no scale yet, so the lengths are not known. Set the scale, then add the measurements to the file."
+msgstr "Rysunek nie ma jeszcze skali, więc długości nie są znane. Ustaw skalę, a potem dodaj pomiary do pliku."
+
+#: sheet/mupdfstructure.cpp
+#, kde-format
+msgctxt "@info"
+msgid "Writing into the folder %1 failed."
+msgstr "Zapis w folderze %1 nie powiódł się."
+
+#: panels/information/informationpanelcontent.cpp
+#, kde-format
+msgctxt "@info accessible name"
+msgid "File information"
+msgstr "Informacje o pliku"
+
+#: panels/information/informationpanelcontent.cpp
+#, kde-format
+msgctxt "@info accessible name"
+msgid "File name"
+msgstr "Nazwa pliku"

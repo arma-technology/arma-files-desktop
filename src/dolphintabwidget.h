@@ -30,6 +30,7 @@ public:
      *                         to the active tabPage.
      */
     explicit DolphinTabWidget(DolphinNavigatorsWidgetAction *navigatorsWidget, QWidget *parent);
+    ~DolphinTabWidget() override;
 
     /**
      * Where a newly opened tab should be placed.

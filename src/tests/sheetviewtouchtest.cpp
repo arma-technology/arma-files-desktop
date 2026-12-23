@@ -113,7 +113,7 @@ private:
         return buttons.isEmpty() ? nullptr : buttons.constFirst();
     }
 
-    PaperDocument *m_document = nullptr;
+    std::shared_ptr<PaperDocument> m_document;
     SheetRenderer *m_renderer = nullptr;
     SheetView *m_view = nullptr;
     QPointingDevice *m_screen = nullptr;
@@ -124,9 +124,9 @@ void SheetViewTouchTest::init()
     if (!m_screen) {
         m_screen = QTest::createTouchDevice(QInputDevice::DeviceType::TouchScreen);
     }
-    m_document = new PaperDocument;
+    m_document = std::make_shared<PaperDocument>();
     m_renderer = new SheetRenderer(m_document);
-    m_view = new SheetView(m_document, m_renderer);
+    m_view = new SheetView(m_document.get(), m_renderer);
     m_view->resize(800, 600);
     m_view->show();
     QVERIFY(QTest::qWaitForWindowExposed(m_view));
@@ -138,7 +138,7 @@ void SheetViewTouchTest::cleanup()
 {
     delete m_view;
     delete m_renderer;
-    delete m_document;
+    m_document.reset();
 }
 
 void SheetViewTouchTest::drag(QPointF from, QPointF to, int steps, int pause, bool release)

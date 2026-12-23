@@ -40,6 +40,11 @@ ecm_add_test(sheetviewtouchtest.cpp
 TEST_NAME sheetviewtouchtest
 LINK_LIBRARIES dolphinstatic dolphinprivate Qt6::Test)
 
+# DocumentViewerTest (ARMA: reading limits, memory, comments and saving)
+ecm_add_test(documentviewertest.cpp
+TEST_NAME documentviewertest
+LINK_LIBRARIES dolphinstatic dolphinprivate KF6::Archive Qt6::Test)
+
 # KFileItemModelBenchmark, not run automatically with `ctest` or `make test`
 add_executable(kfileitemmodelbenchmark kfileitemmodelbenchmark.cpp testdir.cpp)
 target_link_libraries(kfileitemmodelbenchmark dolphinprivate Qt6::Test)

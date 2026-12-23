@@ -9,6 +9,7 @@
 
 #include <QHash>
 #include <QListWidget>
+#include <QSet>
 
 class SheetDocument;
 class SheetRenderer;
@@ -25,6 +26,9 @@ public:
     SheetThumbnails(SheetDocument *document, SheetRenderer *renderer, QWidget *parent = nullptr);
 
     QSize sizeHint() const override;
+
+    /** What the document draws changed: the pictures are made again as they come into view. */
+    void contentChanged();
 
 public Q_SLOTS:
     void setCurrentPage(int page);

@@ -7,6 +7,7 @@
 #include "sheetview.h"
 
 #include "sheetdocument.h"
+#include "../memorytrim.h"
 #include "sheetrenderer.h"
 
 #include <KLocalizedString>
@@ -36,18 +37,18 @@ constexpr qreal Margin = 12;
 constexpr qreal Gap = 12;
 constexpr qreal ZoomStep = 1.25;
 /**
- * Pixels of whole-page images kept in memory: ~600 MB in ARGB32, but at most
- * a quarter of the RAM (a tablet with 2 GB and a 32-bit process would run
- * out of memory, not only of the cache).
+ * Pixels of page images kept in memory by all views together: ~320 MB in
+ * ARGB32, but at most an eighth of the RAM (a tablet with 2 GB and a 32-bit
+ * process would run out of memory, not only of the cache).
  */
 qint64 cachePixels()
 {
     static const qint64 pixels = []() {
         const long pages = sysconf(_SC_PHYS_PAGES);
         const long pageSize = sysconf(_SC_PAGESIZE);
-        qint64 limit = 150'000'000;
+        qint64 limit = 80'000'000;
         if (pages > 0 && pageSize > 0) {
-            limit = std::min<qint64>(limit, qint64(pages) * pageSize / 4 / 4);
+            limit = std::min<qint64>(limit, qint64(pages) * pageSize / 8 / 4);
         }
         if (sizeof(void *) == 4) {
             // 3 GB of addresses hold the program, the libraries and the document too.
@@ -57,6 +58,21 @@ qint64 cachePixels()
     }();
     return pixels;
 }
+/** A view hidden this long gives its images back; going through tabs does not. */
+constexpr int ReleaseDelay = 3000;
+
+/** All views of the program (main thread only); they share the limit. */
+QList<SheetView *> &allViews()
+{
+    static QList<SheetView *> views;
+    return views;
+}
+
+qint64 pixelsOf(const QImage &image)
+{
+    return qint64(image.width()) * image.height();
+}
+
 /** A finger moves this far (logical pixels) before a touch is a pan, not a tap. */
 constexpr qreal TouchSlop = 12;
 /** Two taps closer than this (logical pixels) are a double tap. */
@@ -100,6 +116,11 @@ SheetView::SheetView(SheetDocument *document, SheetRenderer *renderer, QWidget *
     connect(&m_detailTimer, &QTimer::timeout, this, &SheetView::requestDetails);
     connect(m_renderer, &SheetRenderer::rendered, this, &SheetView::slotRendered);
 
+    m_releaseTimer.setSingleShot(true);
+    m_releaseTimer.setInterval(ReleaseDelay);
+    connect(&m_releaseTimer, &QTimer::timeout, this, &SheetView::releaseImages);
+    allViews().append(this);
+
     m_clock.start();
     m_flingTimer.setInterval(16);
     connect(&m_flingTimer, &QTimer::timeout, this, &SheetView::flingStep);
@@ -117,6 +138,11 @@ SheetView::SheetView(SheetDocument *document, SheetRenderer *renderer, QWidget *
     m_placeButton->setStyleSheet(QStringLiteral("QToolButton { padding: 6px 18px; font-weight: bold; }"));
     m_placeButton->hide();
     connect(m_placeButton, &QToolButton::clicked, this, &SheetView::placeAtAim);
+}
+
+SheetView::~SheetView()
+{
+    allViews().removeAll(this);
 }
 
 int SheetView::pageCount() const
@@ -195,6 +221,7 @@ void SheetView::contentChanged()
     ++m_generation;
     m_pending.clear();
     m_pendingSize.clear();
+    m_pendingClip.clear();
     m_renderer->cancel(QStringLiteral("p"));
     m_renderer->cancel(QStringLiteral("d"));
     m_details.clear();
@@ -481,12 +508,14 @@ void SheetView::requestDetails()
         if (qint64(clip.width()) * clip.height() > RenderBudget::MaxPixels) {
             clip = visible;
         }
-        if (m_pending.contains(key) && m_pendingSize.value(key) == pageSize) {
+        // The one on its way is enough only if it still covers the view.
+        if (m_pending.contains(key) && m_pendingSize.value(key) == pageSize && m_pendingClip.value(key).contains(visible)) {
             continue;
         }
         const quint64 serial = m_renderer->request({key, 0, SheetRenderer::Detail, page, pageSize, clip});
         m_pending.insert(key, serial);
         m_pendingSize.insert(key, pageSize);
+        m_pendingClip.insert(key, clip);
     }
 
     // Details of pages that scrolled away are not needed any more.
@@ -495,6 +524,26 @@ void SheetView::requestDetails()
             it = m_details.erase(it);
         } else {
             ++it;
+        }
+    }
+    cancelUnseen();
+}
+
+bool SheetView::isPageInView(int page) const
+{
+    return pageRect(page).intersects(QRectF(viewport()->rect()));
+}
+
+void SheetView::cancelUnseen()
+{
+    const QStringList keys = m_pending.keys();
+    for (const QString &key : keys) {
+        const int page = QStringView(key).mid(1).toInt();
+        // One being drawn now is no longer in the queue; its picture is kept.
+        if (!isPageInView(page) && m_renderer->cancelJob(key)) {
+            m_pending.remove(key);
+            m_pendingSize.remove(key);
+            m_pendingClip.remove(key);
         }
     }
 }
@@ -506,40 +555,90 @@ void SheetView::slotRendered(const QString &key, quint64 serial, int page, const
     }
     m_pending.remove(key);
     m_pendingSize.remove(key);
+    m_pendingClip.remove(key);
     if (image.isNull()) {
         return;
     }
     if (clip.isEmpty()) {
         m_pages.insert(page, {image, m_generation, pageSize, QRect()});
-        evictImages();
         scheduleDetails();
     } else {
         m_details.insert(page, {image, m_generation, pageSize, clip});
     }
+    evictImages();
+    if (!isVisible()) {
+        // Finished after the tab was left.
+        m_releaseTimer.start();
+    }
     viewport()->update();
+}
+
+qint64 SheetView::cachedPixels() const
+{
+    qint64 total = 0;
+    for (const RenderedImage &rendered : m_pages) {
+        total += pixelsOf(rendered.image);
+    }
+    for (const RenderedImage &rendered : m_details) {
+        total += pixelsOf(rendered.image);
+    }
+    return total;
+}
+
+void SheetView::releaseImages()
+{
+    if (isVisible()) {
+        return;
+    }
+    m_renderer->cancel(QStringLiteral("p"));
+    m_renderer->cancel(QStringLiteral("d"));
+    m_pending.clear();
+    m_pendingSize.clear();
+    m_pendingClip.clear();
+    m_details.clear();
+    // The page in view stays, so that coming back shows it at once.
+    const int current = currentPage();
+    m_pages.removeIf([current](const std::pair<const int &, RenderedImage &> &entry) {
+        return entry.first != current;
+    });
+    trimMemory();
 }
 
 void SheetView::evictImages()
 {
     qint64 total = 0;
-    for (const RenderedImage &rendered : std::as_const(m_pages)) {
-        total += qint64(rendered.image.width()) * rendered.image.height();
+    for (const SheetView *view : std::as_const(allViews())) {
+        total += view->cachedPixels();
     }
     if (total <= cachePixels()) {
         return;
     }
-    QList<int> pages = m_pages.keys();
-    const int current = currentPage();
-    std::sort(pages.begin(), pages.end(), [current](int a, int b) {
-        return std::abs(a - current) > std::abs(b - current);
+    // Hidden views first, then the pages farthest from the one in view.
+    struct Candidate {
+        SheetView *view;
+        int page;
+        bool visible;
+        int distance;
+    };
+    QList<Candidate> candidates;
+    for (SheetView *view : std::as_const(allViews())) {
+        const bool visible = view->isVisible();
+        const int current = view->currentPage();
+        for (auto it = view->m_pages.cbegin(); it != view->m_pages.cend(); ++it) {
+            // A page in view would be drawn again at once.
+            if (!visible || !view->isPageInView(it.key())) {
+                candidates.append({view, it.key(), visible, std::abs(it.key() - current)});
+            }
+        }
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const Candidate &a, const Candidate &b) {
+        return a.visible != b.visible ? !a.visible : a.distance > b.distance;
     });
-    for (int page : std::as_const(pages)) {
-        if (total <= cachePixels() || std::abs(page - current) <= 2) {
+    for (const Candidate &candidate : std::as_const(candidates)) {
+        if (total <= cachePixels()) {
             break;
         }
-        const QImage &image = m_pages.value(page).image;
-        total -= qint64(image.width()) * image.height();
-        m_pages.remove(page);
+        total -= pixelsOf(candidate.view->m_pages.take(candidate.page).image);
     }
 }
 
@@ -578,6 +677,7 @@ void SheetView::paintEvent(QPaintEvent *event)
         }
         requestBase(page);
     }
+    cancelUnseen();
 
     painter.setRenderHint(QPainter::Antialiasing);
     for (SheetOverlay *overlay : std::as_const(m_overlays)) {
@@ -587,6 +687,22 @@ void SheetView::paintEvent(QPaintEvent *event)
     }
     if (m_tool) {
         m_tool->paintOverlay(painter, *this);
+    }
+}
+
+void SheetView::showEvent(QShowEvent *event)
+{
+    QAbstractScrollArea::showEvent(event);
+    m_releaseTimer.stop();
+    scheduleDetails();
+}
+
+void SheetView::hideEvent(QHideEvent *event)
+{
+    QAbstractScrollArea::hideEvent(event);
+    // Not when the window is only minimized: then isVisible() stays true.
+    if (!isVisible()) {
+        m_releaseTimer.start();
     }
 }
 

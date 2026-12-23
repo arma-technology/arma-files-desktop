@@ -16,6 +16,7 @@
 #include <QRgb>
 #include <QString>
 
+#include <atomic>
 #include <memory>
 #include <optional>
 
@@ -69,8 +70,8 @@ public:
     /** Optional content groups (layers) with their default state. */
     QList<Layer> layers();
 
-    /** Annotations of all pages; ids stay valid until the next change. */
-    QList<Annotation> annotations();
+    /** Annotations of all pages or of @p onlyPage; ids stay valid until the next change. */
+    QList<Annotation> annotations(int onlyPage = -1);
 
     /** A note whose icon stands with its top left corner at @p at. */
     bool addNote(int page, QPointF at, const QString &text, const QString &author);
@@ -78,7 +79,8 @@ public:
     /** A measurement as a dimension line annotation with @p caption. */
     bool addMeasurement(int page, QPointF a, QPointF b, const QString &caption, const QString &author);
 
-    bool deleteAnnotation(int id);
+    /** @return True if any of @p ids was deleted. */
+    bool deleteAnnotations(QList<int> ids);
 
     /** A reply in the thread of @p id (In Reply To, read by Acrobat too). */
     bool addReply(int id, const QString &text, const QString &author);
@@ -98,8 +100,14 @@ public:
     /** Changes not yet saved into the file. */
     bool isDirty();
 
-    /** Writes the document with its changes over the original file. */
-    bool save(QString *error);
+    /** True if the file is not the one that was opened (changed, replaced or gone). */
+    bool changedOnDisk();
+
+    /**
+     * Writes the document with its changes over the original file, keeping its
+     * permissions and attributes, or into the new file @p fileName.
+     */
+    bool save(QString *error, const QString &fileName = QString());
 
     /**
      * Writes a copy to draw from: the changes, and layers switched as in
@@ -108,14 +116,26 @@ public:
     bool writeRenderCopy(const QString &path, const QList<bool> &layersOn);
 
 private:
+    /** What tells one version of a file from another. */
+    struct Stamp {
+        quint64 device = 0;
+        quint64 inode = 0;
+        qint64 size = -1;
+        qint64 modified = 0;
+        bool operator==(const Stamp &other) const = default;
+    };
+    static Stamp stampOf(const QString &fileName);
+
     bool ensureOpen();
 
     QString m_fileName;
+    Stamp m_stamp;
     QMutex m_mutex;
     struct fz_context *m_context = nullptr;
     struct fz_document *m_document = nullptr;
     bool m_failed = false;
-    bool m_dirty = false;
+    /** Read without waiting for a thread that reads the document. */
+    std::atomic<bool> m_dirty = false;
 };
 
 #endif

@@ -96,6 +96,7 @@ private:
     QWidget *createToolBar();
     void updateInfo();
     void updateOutline();
+    void showOutline(const QList<OutlineEntry> &outline);
     void setFormatted(bool formatted);
     void goToEntry(int index);
     void openSearch();
@@ -107,6 +108,7 @@ private:
     QString m_encoding;
     QList<OutlineEntry> m_outline;
     QFutureWatcher<Detected> m_detecting;
+    QFutureWatcher<QList<OutlineEntry>> m_outlining;
     QStackedWidget *m_stack;
     QLabel *m_status;
     KTextEditor::Document *m_document = nullptr;
@@ -122,6 +124,7 @@ private:
     QPointer<QToolButton> m_formattedButton;
     QPointer<QToolButton> m_wrapButton;
     bool m_formatted = false;
+    bool m_failed = false;
 };
 
 #endif

@@ -6,6 +6,7 @@
 
 #include "caddocument.h"
 
+#include "../../cachedir.h"
 #include "dxfparser.h"
 
 #include <KLocalizedString>
@@ -58,7 +59,8 @@ QString CadDocument::dwg2dxf()
 std::unique_ptr<CadDocument> CadDocument::open(const QString &fileName, bool dwg, QString *error)
 {
     QString dxfFile = fileName;
-    QTemporaryDir work;
+    // A drawing of 2 MB makes a DXF of 20 MB and more.
+    QTemporaryDir work(cacheDirTemplate());
     if (!dwg) {
         // A DWG with a .dxf name happens (ARMA CAD caches, renamed files):
         // DWG starts with its version, "AC1015" and so on.
@@ -101,6 +103,7 @@ std::unique_ptr<CadDocument> CadDocument::open(const QString &fileName, bool dwg
     }
     const QByteArray data = file.readAll();
     file.close();
+    work.remove();
 
     CadDrawing drawing;
     CadSceneBuilder builder;

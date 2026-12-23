@@ -82,6 +82,7 @@ InformationPanelContent::InformationPanelContent(QWidget *parent)
 
     // name
     m_nameLabel = new QTextEdit(parent);
+    m_nameLabel->setAccessibleName(i18nc("@info accessible name", "File name"));
     QFont font = m_nameLabel->font();
     font.setBold(true);
     m_nameLabel->setFont(font);
@@ -128,6 +129,7 @@ InformationPanelContent::InformationPanelContent(QWidget *parent)
     });
 
     m_metaDataArea = new QScrollArea(parent);
+    m_metaDataArea->setAccessibleName(i18nc("@info accessible name", "File information"));
     m_metaDataArea->setWidget(m_metaDataWidget);
     m_metaDataArea->setWidgetResizable(true);
     m_metaDataArea->setFrameShape(QFrame::NoFrame);

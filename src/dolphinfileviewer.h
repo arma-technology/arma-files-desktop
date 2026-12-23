@@ -14,9 +14,11 @@
 #include <QUrl>
 #include <QWidget>
 
+#include <functional>
 #include <memory>
 
 class QAction;
+class KJob;
 class QHBoxLayout;
 class ContentViewer;
 class QLabel;
@@ -73,6 +75,9 @@ public:
      */
     bool confirmClose();
 
+    /** Whether closing would lose something and confirmClose() asks. */
+    bool hasUnsavedChanges() const;
+
     /** Actions of the viewer with shortcuts that the window has to give way to. */
     QList<QAction *> shortcutActions() const;
 
@@ -87,11 +92,18 @@ Q_SIGNALS:
     /** sidePanel() changed (the file finished loading). */
     void sidePanelChanged();
 
+protected:
+    void showEvent(QShowEvent *event) override;
+
 private:
     /** Copies a file that is not local, then shows the copy. */
     void openCopy(const QUrl &url, const QString &mimeType);
 
+    /** Reads the file once the tab is shown, so that tabs of a restored session wait for it. */
+    std::function<void()> m_openWhenShown;
     std::unique_ptr<QTemporaryDir> m_copyDir;
+    QPointer<KJob> m_copyJob;
+    QPointer<QLabel> m_copyStatus;
     QUrl m_url;
     QString m_mimeType;
     QPointer<KParts::ReadOnlyPart> m_part;

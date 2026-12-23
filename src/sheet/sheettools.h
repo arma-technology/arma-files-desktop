@@ -11,7 +11,6 @@
 #include "sheetdocument.h"
 #include "sheetview.h"
 
-#include <QFuture>
 #include <QHash>
 #include <QSet>
 #include <QTimer>
@@ -36,8 +35,7 @@ class SheetSearch : public QWidget, public SheetOverlay
     Q_OBJECT
 
 public:
-    SheetSearch(SheetDocument *document, SheetView *view, QWidget *parent = nullptr);
-    ~SheetSearch() override;
+    SheetSearch(std::shared_ptr<SheetDocument> document, SheetView *view, QWidget *parent = nullptr);
 
     void paintOverlay(QPainter &painter, const SheetView &view) override;
 
@@ -53,10 +51,12 @@ protected:
 private:
     void start();
     void stop();
+    /** Searches @p page on a worker thread, then the next one. */
+    void searchPage(int page, const QString &needle, int startPage);
     void showCurrent();
     void updateLabel();
 
-    SheetDocument *m_document;
+    std::shared_ptr<SheetDocument> m_document;
     SheetView *m_view;
     QLineEdit *m_field;
     QLabel *m_label;
@@ -66,8 +66,7 @@ private:
     int m_current = -1;
     int m_searchedPages = 0;
     bool m_running = false;
-    std::shared_ptr<std::atomic<int>> m_generation;
-    QFuture<void> m_future;
+    int m_generation = 0; ///< Results of an older search are dropped.
 };
 
 /**
@@ -80,7 +79,7 @@ class SheetMeasure : public QWidget, public SheetTool
     Q_OBJECT
 
 public:
-    SheetMeasure(SheetDocument *document, SheetView *view, QWidget *parent = nullptr);
+    SheetMeasure(std::shared_ptr<SheetDocument> document, SheetView *view, QWidget *parent = nullptr);
     ~SheetMeasure() override;
 
     void paintOverlay(QPainter &painter, const SheetView &view) override;
@@ -136,7 +135,7 @@ private:
     void updateReadout();
     QString lengthText(int page, double units) const;
 
-    SheetDocument *m_document;
+    std::shared_ptr<SheetDocument> m_document;
     SheetView *m_view;
     QLabel *m_readout;
     QToolButton *m_scaleButton;
@@ -153,6 +152,7 @@ private:
 
     QHash<int, std::shared_ptr<const SnapGeometry>> m_geometry;
     QSet<int> m_loadingGeometry;
+    int m_geometryGeneration = 0; ///< Lines read before the last change are dropped.
     QSet<int> m_recognizingHatching;
     QHash<int, std::optional<SheetScale>> m_detectedScales;
     QSet<int> m_detectingScales;
@@ -166,7 +166,6 @@ private:
     Qt::KeyboardModifiers m_lastModifiers;
 
     std::shared_ptr<std::atomic<bool>> m_alive;
-    QList<QFuture<void>> m_futures;
 };
 
 #endif

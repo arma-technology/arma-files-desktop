@@ -13,7 +13,15 @@ extern "C" {
 #include <mupdf/pdf.h>
 }
 
+#include <KLocalizedString>
+
 #include <QFile>
+#include <QFileInfo>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/xattr.h>
+#include <unistd.h>
 
 #include <cerrno>
 #include <algorithm>
@@ -21,12 +29,57 @@ extern "C" {
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <functional>
 #include <vector>
 
 namespace
 {
 /** Points per Bézier curve when flattened. */
 constexpr int CurveSteps = 8;
+
+/** Cache of MuPDF per document (by default 256 MB); pages are drawn by PDFium, not from it. */
+constexpr size_t StoreSize = 32 << 20;
+
+/** Owner, permissions and extended attributes (tags and ratings of Dolphin), as far as allowed. */
+void copyAttributes(const char *from, const char *to)
+{
+    struct stat info;
+    if (::stat(from, &info) != 0) {
+        return;
+    }
+    // The owner first: changing it clears special permission bits.
+    [[maybe_unused]] const int owner = ::chown(to, info.st_uid, info.st_gid);
+    ::chmod(to, info.st_mode & 07777);
+    const ssize_t size = ::listxattr(from, nullptr, 0);
+    if (size <= 0) {
+        return;
+    }
+    std::vector<char> names(size);
+    const ssize_t used = ::listxattr(from, names.data(), names.size());
+    for (ssize_t at = 0; at < used; at += ssize_t(strlen(&names[at])) + 1) {
+        const char *name = &names[at];
+        const ssize_t length = ::getxattr(from, name, nullptr, 0);
+        if (length < 0) {
+            continue;
+        }
+        std::vector<char> value(length);
+        if (::getxattr(from, name, value.data(), value.size()) == length) {
+            ::setxattr(to, name, value.data(), value.size(), 0);
+        }
+    }
+}
+
+/** The new file is on the disk before it replaces the old one. */
+bool flushToDisk(const char *path)
+{
+    const int file = ::open(path, O_RDONLY | O_CLOEXEC);
+    if (file < 0) {
+        return false;
+    }
+    const bool ok = ::fsync(file) == 0;
+    ::close(file);
+    return ok;
+}
 
 /**
  * Collects the pieces of one path; they go to the snap geometry once the
@@ -592,12 +645,13 @@ bool MuPdfStructure::ensureOpen()
     if (m_failed) {
         return false;
     }
-    m_context = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
+    m_context = fz_new_context(nullptr, nullptr, StoreSize);
     if (m_context) {
         fz_register_document_handlers(m_context);
         // MuPDF reports broken files on stderr; the viewer copes on its own.
         fz_set_warning_callback(m_context, nullptr, nullptr);
         fz_set_error_callback(m_context, nullptr, nullptr);
+        m_stamp = stampOf(m_fileName);
         m_document = openDocument(m_context, m_fileName.toLocal8Bit().constData());
     }
     if (!m_document) {
@@ -692,7 +746,7 @@ QList<MuPdfStructure::Layer> MuPdfStructure::layers()
     return out;
 }
 
-QList<MuPdfStructure::Annotation> MuPdfStructure::annotations()
+QList<MuPdfStructure::Annotation> MuPdfStructure::annotations(int onlyPage)
 {
     QMutexLocker locker(&m_mutex);
     QList<Annotation> out;
@@ -713,7 +767,7 @@ QList<MuPdfStructure::Annotation> MuPdfStructure::annotations()
                                             QStringLiteral("Screen"),
                                             QStringLiteral("Movie")};
     const int pages = pageCount(m_context, m_document);
-    for (int page = 0; page < pages; ++page) {
+    for (int page = std::max(onlyPage, 0); page < (onlyPage < 0 ? pages : std::min(pages, onlyPage + 1)); ++page) {
         forEachAnnotation(m_context, document, page, [&](pdf_page *, pdf_annot *, const RawAnnotation &raw) {
             Annotation a;
             a.id = (page << 16) | raw.index;
@@ -767,43 +821,75 @@ bool MuPdfStructure::addMeasurement(int page, QPointF a, QPointF b, const QStrin
     return true;
 }
 
-bool MuPdfStructure::deleteAnnotation(int id)
-{
-    QMutexLocker locker(&m_mutex);
-    pdf_document *document = ensureOpen() ? pdf_document_from_fz_document(m_context, m_document) : nullptr;
-    if (!document || !removeAnnotation(m_context, document, id >> 16, id & 0xFFFF)) {
-        return false;
-    }
-    m_dirty = true;
-    return true;
-}
-
-bool MuPdfStructure::isDirty()
-{
-    QMutexLocker locker(&m_mutex);
-    return m_dirty;
-}
-
-bool MuPdfStructure::save(QString *error)
+bool MuPdfStructure::deleteAnnotations(QList<int> ids)
 {
     QMutexLocker locker(&m_mutex);
     pdf_document *document = ensureOpen() ? pdf_document_from_fz_document(m_context, m_document) : nullptr;
     if (!document) {
-        *error = QStringLiteral("MuPDF");
         return false;
+    }
+    // Highest first: ids are positions on the page and shift on deleting.
+    std::sort(ids.begin(), ids.end(), std::greater<int>());
+    bool deleted = false;
+    for (int id : std::as_const(ids)) {
+        deleted = removeAnnotation(m_context, document, id >> 16, id & 0xFFFF) || deleted;
+    }
+    m_dirty = m_dirty || deleted;
+    return deleted;
+}
+
+bool MuPdfStructure::isDirty()
+{
+    return m_dirty;
+}
+
+MuPdfStructure::Stamp MuPdfStructure::stampOf(const QString &fileName)
+{
+    struct stat info;
+    if (::stat(QFile::encodeName(fileName).constData(), &info) != 0) {
+        return {};
+    }
+    return {quint64(info.st_dev), quint64(info.st_ino), qint64(info.st_size), qint64(info.st_mtim.tv_sec) * 1'000'000'000 + info.st_mtim.tv_nsec};
+}
+
+bool MuPdfStructure::changedOnDisk()
+{
+    QMutexLocker locker(&m_mutex);
+    return ensureOpen() && stampOf(m_fileName) != m_stamp;
+}
+
+bool MuPdfStructure::save(QString *error, const QString &fileName)
+{
+    QMutexLocker locker(&m_mutex);
+    pdf_document *document = ensureOpen() ? pdf_document_from_fz_document(m_context, m_document) : nullptr;
+    if (!document) {
+        *error = i18nc("@info", "The file cannot be read.");
+        return false;
+    }
+    const bool original = fileName.isEmpty();
+    // A link stays a link: the file it leads to is replaced.
+    QString target = original ? QFileInfo(m_fileName).canonicalFilePath() : fileName;
+    if (target.isEmpty()) {
+        target = m_fileName;
     }
     // Next to the original, then renamed over it: a failed write leaves the
     // original untouched. The open document keeps reading the old file.
-    const QString temporary = m_fileName + QStringLiteral(".arma-zapis");
-    if (!saveTo(m_context, document, QFile::encodeName(temporary).constData())) {
+    const QString temporary = target + QStringLiteral(".arma-zapis");
+    const QByteArray from = QFile::encodeName(temporary);
+    const QByteArray to = QFile::encodeName(target);
+    if (!saveTo(m_context, document, from.constData())) {
         QFile::remove(temporary);
-        *error = QStringLiteral("write");
+        *error = i18nc("@info", "Writing into the folder %1 failed.", QFileInfo(target).path());
         return false;
     }
-    if (std::rename(QFile::encodeName(temporary).constData(), QFile::encodeName(m_fileName).constData()) != 0) {
-        QFile::remove(temporary);
+    copyAttributes(QFile::encodeName(m_fileName).constData(), from.constData());
+    if (!flushToDisk(from.constData()) || std::rename(from.constData(), to.constData()) != 0) {
         *error = QString::fromLocal8Bit(strerror(errno));
+        QFile::remove(temporary);
         return false;
+    }
+    if (original) {
+        m_stamp = stampOf(m_fileName);
     }
     m_dirty = false;
     return true;

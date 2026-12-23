@@ -12,9 +12,11 @@
 #include <QHash>
 #include <QMutex>
 
+#include <atomic>
+#include <utility>
+
 class QPdfDocument;
 class MuPdfStructure;
-class QTemporaryDir;
 
 struct MuPdfStructureLayer {
     QString name;
@@ -53,24 +55,32 @@ public:
     bool addPhoto(int page, QPointF center, const QString &imageFile, const QString &text, const QString &author) override;
     bool moveComment(int id, int page, QPointF center) override;
     bool isDirty() override;
-    bool save(QString *error) override;
-
+    bool changedOnDisk() override;
+    bool save(QString *error, const QString &fileName = QString()) override;
 
 private:
-    /** Draws from the original, or from a copy with the changes and layers. */
+    /**
+     * The changes and switched layers show from the next render() on. Writing
+     * the copy it draws from takes seconds with a large file, so it is done
+     * there, on the render thread, once for any number of changes.
+     */
     void refreshRendering();
+    void updateRenderCopy();
+    static void discard(QPdfDocument *document);
 
     QPdfDocument *m_pdf;
     /** Guards m_pdf: it is replaced while the render thread may use it. */
     mutable QMutex m_pdfMutex;
-    std::unique_ptr<QTemporaryDir> m_copies;
-    QString m_lastCopy;
-    int m_copyCounter = 0;
+    std::atomic<bool> m_copyOutdated = false;
+    QMutex m_copyMutex;
+    /** Guards m_layers. */
+    mutable QMutex m_layersMutex;
     QList<MuPdfStructureLayer> m_layers;
     QString m_fileName;
     std::unique_ptr<MuPdfStructure> m_structure;
     QMutex m_cacheMutex;
-    QHash<int, std::shared_ptr<const SnapGeometry>> m_geometry;
+    /** Lines of the pages measured last, the newest at the end. */
+    QList<std::pair<int, std::shared_ptr<const SnapGeometry>>> m_geometry;
     QHash<int, std::optional<SheetScale>> m_scales;
     QList<QSizeF> m_pageSizes;
     QStringList m_pageLabels;

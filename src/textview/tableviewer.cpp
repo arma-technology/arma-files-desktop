@@ -19,6 +19,7 @@
 #include <QStackedWidget>
 #include <QTabBar>
 #include <QTableView>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
@@ -109,6 +110,7 @@ TableViewer::TableViewer(QWidget *parent)
     , m_model(new SheetModel(this))
     , m_tabs(new QTabBar(m_content))
     , m_findBar(new FindBar(m_content))
+    , m_searchTimer(new QTimer(this))
 {
     auto layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -163,9 +165,12 @@ TableViewer::TableViewer(QWidget *parent)
             showError(loaded.error);
         }
     });
-    connect(m_findBar, &FindBar::searchChanged, this, [this](const QString &text) {
-        search(text, false, true);
+    m_searchTimer->setSingleShot(true);
+    m_searchTimer->setInterval(200);
+    connect(m_searchTimer, &QTimer::timeout, this, [this]() {
+        search(m_findBar->text(), false, true);
     });
+    connect(m_findBar, &FindBar::searchChanged, m_searchTimer, qOverload<>(&QTimer::start));
     connect(m_findBar, &FindBar::next, this, [this]() {
         search(m_findBar->text());
     });
@@ -180,7 +185,7 @@ TableViewer::TableViewer(QWidget *parent)
 
 TableViewer::~TableViewer()
 {
-    m_loading.waitForFinished();
+    // The reading thread does not touch the viewer, so nothing waits for it.
     m_table->setModel(nullptr);
     delete m_toolBar;
 }
@@ -327,34 +332,43 @@ void TableViewer::updateCellLine()
     m_cellText->setCursorPosition(0);
 }
 
-void TableViewer::search(const QString &text, bool backward, bool fromCurrent)
+void TableViewer::findMatches(const QString &text)
 {
-    if (text.isEmpty()) {
-        m_findBar->setResult(QString(), true);
+    // The next and the previous match of the same text do not search again;
+    // the table does not change.
+    if (m_matchesText == text) {
         return;
     }
-    // Across all sheets, cell by cell in rows, around the end.
-    struct Position {
-        int sheet;
-        int row;
-        int column;
-    };
-    QList<Position> matches;
+    m_matchesText = text;
+    m_matches.clear();
+    // Across all sheets, cell by cell in rows.
     for (int s = 0; s < m_book.sheets.size(); ++s) {
         const auto &rows = m_book.sheets.at(s).rows;
         for (int r = 0; r < rows.size(); ++r) {
             const auto &cells = rows.at(r);
             for (int c = 0; c < cells.size(); ++c) {
                 if (cells.at(c).text.contains(text, Qt::CaseInsensitive)) {
-                    matches.append({s, r, c});
+                    m_matches.append({s, r, c});
                 }
             }
         }
     }
+}
+
+void TableViewer::search(const QString &text, bool backward, bool fromCurrent)
+{
+    m_searchTimer->stop();
+    if (text.isEmpty()) {
+        m_findBar->setResult(QString(), true);
+        return;
+    }
+    findMatches(text);
+    const QList<Position> &matches = m_matches;
     if (matches.isEmpty()) {
         m_findBar->setResult(i18nc("@info", "Not found"), false);
         return;
     }
+    // From the current cell, around the end.
     const QModelIndex current = m_table->currentIndex();
     const Position here{m_tabs->currentIndex(), current.isValid() ? current.row() : 0, current.isValid() ? current.column() : -1};
     auto before = [](const Position &a, const Position &b) {

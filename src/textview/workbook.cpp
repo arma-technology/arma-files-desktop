@@ -61,6 +61,8 @@ bool Workbook::readFile(const QString &fileName, const QString &mimeType, Workbo
         const qsizetype end = bytes.lastIndexOf('\n');
         if (end > 0) {
             bytes.truncate(end + 1);
+        } else {
+            TextReader::dropCutCharacter(&bytes);
         }
     }
     if (TextReader::looksBinary(bytes)) {
@@ -276,6 +278,18 @@ QString Styles::format(int style) const
     return it != customFormats.constEnd() ? it.value() : builtinFormat(id);
 }
 
+/** Beyond any real column (Excel has 16384), far from overflowing. */
+constexpr int ColumnLimit = 1000000;
+
+/**
+ * Characters of one part of the package. A small file can unpack into
+ * gigabytes; parts are read piece by piece, so this limits only the time.
+ */
+constexpr qint64 MaxPartCharacters = 1024 * 1024 * 1024;
+
+/** Characters of the shared texts, which are all kept in memory. */
+constexpr qint64 MaxTextCharacters = 128 * 1024 * 1024;
+
 int columnIndex(QStringView reference)
 {
     int index = 0;
@@ -284,6 +298,9 @@ int columnIndex(QStringView reference)
             break;
         }
         index = index * 26 + (ch.unicode() - 'A' + 1);
+        if (index > ColumnLimit) {
+            return ColumnLimit; // more letters than a sheet has columns
+        }
     }
     return index - 1;
 }
@@ -317,28 +334,38 @@ public:
         return m_zip.open(QIODevice::ReadOnly);
     }
 
-    QByteArray read(QString path) const
+    /** The part unpacked while it is read; nullptr if the package has none. */
+    std::unique_ptr<QIODevice> read(QString path) const
     {
         while (path.startsWith(QLatin1Char('/'))) {
             path.remove(0, 1);
         }
         const KArchiveEntry *entry = m_zip.directory()->entry(path);
         if (!entry || !entry->isFile()) {
-            return {};
+            return nullptr;
         }
-        return static_cast<const KArchiveFile *>(entry)->data();
+        return std::unique_ptr<QIODevice>(static_cast<const KArchiveFile *>(entry)->createDevice());
     }
 
 private:
     KZip m_zip;
 };
 
-/** Walks all start and end elements and text of @p data. */
+/**
+ * Walks all start and end elements and text of @p data.
+ * @return False if the part is too long and was left unfinished.
+ */
 template<typename Start, typename Text, typename End>
-void walk(const QByteArray &data, Start start, Text text, End end)
+bool walk(QIODevice *data, Start start, Text text, End end)
 {
+    if (!data) {
+        return true;
+    }
     QXmlStreamReader xml(data);
     while (!xml.atEnd()) {
+        if (xml.characterOffset() > MaxPartCharacters) {
+            return false;
+        }
         switch (xml.readNext()) {
         case QXmlStreamReader::StartElement:
             start(xml.name(), xml.attributes());
@@ -353,6 +380,7 @@ void walk(const QByteArray &data, Start start, Text text, End end)
             break;
         }
     }
+    return true;
 }
 
 struct WorkbookInfo {
@@ -360,7 +388,7 @@ struct WorkbookInfo {
     bool date1904 = false;
 };
 
-WorkbookInfo parseWorkbook(const QByteArray &data)
+WorkbookInfo parseWorkbook(QIODevice *data)
 {
     WorkbookInfo info;
     walk(
@@ -388,7 +416,7 @@ WorkbookInfo parseWorkbook(const QByteArray &data)
     return info;
 }
 
-QHash<QString, QString> parseRelationships(const QByteArray &data)
+QHash<QString, QString> parseRelationships(QIODevice *data)
 {
     QHash<QString, QString> map;
     walk(
@@ -404,13 +432,14 @@ QHash<QString, QString> parseRelationships(const QByteArray &data)
 }
 
 /** Shared texts; an entry with several formatting runs (<r>) is joined. */
-QStringList parseSharedStrings(const QByteArray &data)
+QStringList parseSharedStrings(QIODevice *data, bool *truncated)
 {
     QStringList list;
     QString current;
     bool inText = false;
     bool inPhonetic = false;
-    walk(
+    qint64 characters = 0;
+    const bool whole = walk(
         data,
         [&](QStringView name, const QXmlStreamAttributes &) {
             if (name == QLatin1String("si")) {
@@ -422,7 +451,8 @@ QStringList parseSharedStrings(const QByteArray &data)
             }
         },
         [&](QStringView text) {
-            if (inText) {
+            if (inText && characters < MaxTextCharacters) {
+                characters += text.size();
                 current.append(text);
             }
         },
@@ -435,10 +465,13 @@ QStringList parseSharedStrings(const QByteArray &data)
                 list.append(current);
             }
         });
+    if (!whole || characters >= MaxTextCharacters) {
+        *truncated = true;
+    }
     return list;
 }
 
-Styles parseStyles(const QByteArray &data)
+Styles parseStyles(QIODevice *data)
 {
     Styles styles;
     QList<bool> boldFonts;
@@ -504,19 +537,19 @@ WorkbookCell cellOf(const QString &raw, QStringView type, int style, const QStri
     return {XlsxReader::formatValue(number, styles.format(style), locale, date1904), true, bold};
 }
 
-WorkbookSheet parseSheet(const QByteArray &data,
+WorkbookSheet parseSheet(QIODevice *data,
                          const QString &sheetName,
                          const QStringList &strings,
                          const Styles &styles,
                          const QLocale &locale,
                          bool date1904,
+                         qint64 *cells,
                          bool *truncated)
 {
     WorkbookSheet sheet;
     sheet.name = sheetName;
     QHash<int, double> widths;
     double defaultWidth = 8.43;
-    qint64 cells = 0;
 
     QHash<int, WorkbookCell> rowCells;
     int row = -1;
@@ -534,13 +567,14 @@ WorkbookSheet parseSheet(const QByteArray &data,
         if (row < 0) {
             return;
         }
-        if (row >= Workbook::MaxRows || cells > Workbook::MaxCells) {
+        if (row >= Workbook::MaxRows || *cells > Workbook::MaxCells) {
             *truncated = true;
             rowCells.clear();
             return;
         }
-        while (sheet.rows.size() < row) {
-            sheet.rows.append(QList<WorkbookCell>());
+        // Rows usually come in order, but nothing makes them.
+        if (sheet.rows.size() <= row) {
+            sheet.rows.resize(row + 1);
         }
         int width = 0;
         for (auto it = rowCells.cbegin(); it != rowCells.cend(); ++it) {
@@ -551,12 +585,14 @@ WorkbookSheet parseSheet(const QByteArray &data,
         for (auto it = rowCells.cbegin(); it != rowCells.cend(); ++it) {
             cellList[it.key()] = it.value();
         }
-        sheet.rows.append(std::move(cellList));
-        cells += width;
+        if (width > 0) {
+            sheet.rows[row] = std::move(cellList);
+        }
+        *cells += width;
         rowCells.clear();
     };
 
-    walk(
+    const bool whole = walk(
         data,
         [&](QStringView name, const QXmlStreamAttributes &attributes) {
             if (name == QLatin1String("sheetFormatPr")) {
@@ -568,12 +604,12 @@ WorkbookSheet parseSheet(const QByteArray &data,
             } else if (name == QLatin1String("col")) {
                 bool ok = false;
                 const int min = attributes.value(QLatin1String("min")).toInt(&ok);
-                if (!ok) {
+                if (!ok || min < 1 || min > Workbook::MaxColumns) {
                     return;
                 }
                 bool hasMax = false;
                 int max = attributes.value(QLatin1String("max")).toInt(&hasMax);
-                max = std::min(hasMax ? max : min, std::min(min + Workbook::MaxColumns, Workbook::MaxColumns));
+                max = std::min(hasMax ? max : min, Workbook::MaxColumns);
                 double width = 0;
                 if (!isTrue(attributes.value(QLatin1String("hidden")))) {
                     width = attributes.value(QLatin1String("width")).toDouble(&ok);
@@ -589,13 +625,13 @@ WorkbookSheet parseSheet(const QByteArray &data,
                 // Rows without a number go one after another.
                 bool ok = false;
                 const int number = attributes.value(QLatin1String("r")).toInt(&ok);
-                row = ok ? number - 1 : nextRow;
+                row = std::min(ok && number > 0 ? number - 1 : nextRow, Workbook::MaxRows);
                 nextRow = row + 1;
                 nextColumn = 0;
             } else if (name == QLatin1String("c")) {
                 const QStringView reference = attributes.value(QLatin1String("r"));
                 column = reference.isEmpty() ? nextColumn : columnIndex(reference);
-                nextColumn = column + 1;
+                nextColumn = std::min(column + 1, ColumnLimit);
                 type = attributes.value(QLatin1String("t")).toString();
                 style = attributes.value(QLatin1String("s")).toInt();
                 value.clear();
@@ -616,7 +652,7 @@ WorkbookSheet parseSheet(const QByteArray &data,
                 const QStringList parts = reference.split(QLatin1Char(':'));
                 if (parts.size() == 2) {
                     const WorkbookMerge merge{rowIndex(parts[0]), columnIndex(parts[0]), rowIndex(parts[1]), columnIndex(parts[1])};
-                    if (merge.firstRow >= 0 && merge.firstColumn >= 0) {
+                    if (merge.firstRow >= 0 && merge.firstColumn >= 0 && merge.lastRow >= merge.firstRow && merge.lastColumn >= merge.firstColumn) {
                         sheet.merges.append(merge);
                     }
                 }
@@ -641,6 +677,9 @@ WorkbookSheet parseSheet(const QByteArray &data,
                 row = -1;
             }
         });
+    if (!whole) {
+        *truncated = true;
+    }
     flushRow();
     sheet.widths.resize(sheet.columns);
     for (int c = 0; c < sheet.columns; ++c) {
@@ -768,17 +807,19 @@ bool XlsxReader::readFile(const QString &fileName, Workbook *book, QString *erro
         *error = i18nc("@info", "The file cannot be read.");
         return false;
     }
-    const QByteArray workbookXml = package.read(QStringLiteral("xl/workbook.xml"));
-    if (workbookXml.isEmpty()) {
+    const std::unique_ptr<QIODevice> workbookXml = package.read(QStringLiteral("xl/workbook.xml"));
+    if (!workbookXml) {
         *error = i18nc("@info", "The file is not an Excel workbook.");
         return false;
     }
-    const WorkbookInfo info = parseWorkbook(workbookXml);
-    const QHash<QString, QString> targets = parseRelationships(package.read(QStringLiteral("xl/_rels/workbook.xml.rels")));
-    const QStringList strings = parseSharedStrings(package.read(QStringLiteral("xl/sharedStrings.xml")));
-    const Styles styles = parseStyles(package.read(QStringLiteral("xl/styles.xml")));
-
+    const WorkbookInfo info = parseWorkbook(workbookXml.get());
+    const QHash<QString, QString> targets = parseRelationships(package.read(QStringLiteral("xl/_rels/workbook.xml.rels")).get());
     *book = Workbook();
+    const QStringList strings = parseSharedStrings(package.read(QStringLiteral("xl/sharedStrings.xml")).get(), &book->truncated);
+    const Styles styles = parseStyles(package.read(QStringLiteral("xl/styles.xml")).get());
+
+    // The limit of cells is for the whole workbook: all sheets are in memory.
+    qint64 cells = 0;
     for (const auto &[name, relation] : info.sheets) {
         const QString target = targets.value(relation);
         if (target.isEmpty()) {
@@ -786,9 +827,9 @@ bool XlsxReader::readFile(const QString &fileName, Workbook *book, QString *erro
         }
         // Paths in relations are relative to xl/, sometimes absolute.
         const QString path = target.startsWith(QLatin1Char('/')) ? target.mid(1) : QStringLiteral("xl/") + target;
-        const QByteArray data = package.read(path);
-        if (!data.isEmpty()) {
-            book->sheets.append(parseSheet(data, name, strings, styles, locale, info.date1904, &book->truncated));
+        const std::unique_ptr<QIODevice> data = package.read(path);
+        if (data) {
+            book->sheets.append(parseSheet(data.get(), name, strings, styles, locale, info.date1904, &cells, &book->truncated));
         }
     }
     if (book->sheets.isEmpty()) {

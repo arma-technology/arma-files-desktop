@@ -249,23 +249,11 @@ void SheetComments::deleteSelected()
         return;
     }
     // Replies and done marks go with their comment, as in ARMA Files.
-    const int id = m_selected->id;
-    QList<int> ids{id};
-    const QList<SheetComment> all = m_comments;
-    for (const SheetComment &c : all) {
-        if (c.replyTo == id) {
-            ids.append(c.id);
-        }
-    }
-    // Highest ids first: ids are positions on the page and shift on deleting.
-    std::sort(ids.begin(), ids.end(), std::greater<int>());
-    bool changed = false;
-    for (int each : std::as_const(ids)) {
-        changed = m_document->deleteComment(each) || changed;
-    }
-    if (changed) {
+    if (m_document->deleteComment(m_selected->id)) {
         m_selected.reset();
         Q_EMIT documentChanged();
+    } else {
+        KMessageBox::error(this, i18nc("@info", "The comment could not be deleted."));
     }
 }
 
@@ -287,15 +275,25 @@ void SheetComments::replyToSelected()
     }
     bool ok = false;
     const QString text = QInputDialog::getMultiLineText(this, i18nc("@title:window", "Reply"), i18nc("@label:textbox", "Reply:"), QString(), &ok);
-    if (ok && !text.trimmed().isEmpty() && m_document->addReply(target, text.trimmed(), sheetAuthor())) {
+    if (!ok || text.trimmed().isEmpty()) {
+        return;
+    }
+    if (m_document->addReply(target, text.trimmed(), sheetAuthor())) {
         Q_EMIT documentChanged();
+    } else {
+        KMessageBox::error(this, i18nc("@info", "The reply could not be added."));
     }
 }
 
 void SheetComments::toggleResolved()
 {
-    if (m_selected && m_document->setResolved(m_selected->id, !m_selected->resolved, sheetAuthor())) {
+    if (!m_selected) {
+        return;
+    }
+    if (m_document->setResolved(m_selected->id, !m_selected->resolved, sheetAuthor())) {
         Q_EMIT documentChanged();
+    } else {
+        KMessageBox::error(this, i18nc("@info", "The comment could not be changed."));
     }
 }
 
@@ -353,7 +351,7 @@ void SheetComments::paintOverlay(QPainter &painter, const SheetView &view)
     painter.drawRoundedRect(rect.adjusted(-6, -6, 6, 6), 4, 4);
 }
 
-SheetClickTool::SheetClickTool(SheetView *view, QSizeF marker, Action act, std::function<void()> done)
+SheetClickTool::SheetClickTool(SheetView *view, QSizeF marker, Action act, std::function<void(bool)> done)
     : m_view(view)
     , m_marker(marker)
     , m_act(std::move(act))
@@ -380,15 +378,15 @@ void SheetClickTool::click(QPointF position, Qt::KeyboardModifiers modifiers)
 {
     Q_UNUSED(modifiers)
     const int page = m_view->pageAtScreen(position);
-    m_act(page, m_view->toPage(page, position));
+    const bool changed = m_act(page, m_view->toPage(page, position));
     // Last: the callback may detach this tool.
-    m_done();
+    m_done(changed);
 }
 
 bool SheetClickTool::key(QKeyEvent *event)
 {
     if (event->key() == Qt::Key_Escape) {
-        m_done();
+        m_done(false);
         return true;
     }
     return false;
@@ -453,6 +451,9 @@ void SheetRectangleTool::click(QPointF position, Qt::KeyboardModifiers modifiers
     bool added = false;
     if (dialog.exec() == QDialog::Accepted && area.width() > 0 && area.height() > 0) {
         added = m_document->addRectangle(page, area, QRgb(colour->currentData().toUInt()), text->text().trimmed(), sheetAuthor());
+        if (!added) {
+            KMessageBox::error(m_view, i18nc("@info", "The outline could not be added."));
+        }
     }
     // Last: the callback may detach this tool.
     m_done(added);

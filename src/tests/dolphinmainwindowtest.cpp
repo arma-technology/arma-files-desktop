@@ -22,6 +22,7 @@
 
 #include <KActionCollection>
 #include <KConfig>
+#include <KConfigGroup>
 #include <KConfigGui>
 #include <KFileItem>
 
@@ -65,6 +66,7 @@ private Q_SLOTS:
     void testOpenFiles();
     void testAccessibilityTree();
     void testAutoSaveSession();
+    void testFileTabsSessionAndExit();
     void testInlineRename();
     void testThumbnailAfterRename();
     void testViewModeAfterDynamicView();
@@ -973,6 +975,41 @@ void DolphinMainWindowTest::testAutoSaveSession()
 
     // Disable session autosave.
     m_mainWindow->setSessionAutoSaveEnabled(false);
+}
+
+/** File tabs come back with the active one in front, and the window closes with them open. */
+void DolphinMainWindowTest::testFileTabsSessionAndExit()
+{
+    QScopedPointer<TestDir> testDir{new TestDir()};
+    testDir->createFiles({"a.csv", "b.csv"});
+    const QString mimeType = QStringLiteral("text/csv");
+    m_mainWindow->openDirectories({testDir->url()}, false);
+    m_mainWindow->show();
+    QVERIFY(QTest::qWaitForWindowExposed(m_mainWindow.data()));
+
+    auto tabWidget = m_mainWindow->findChild<DolphinTabWidget *>("tabWidget");
+    QVERIFY(tabWidget);
+    for (const QString &name : {QStringLiteral("/a.csv"), QStringLiteral("/b.csv")}) {
+        QVERIFY(tabWidget->openFileTab(QUrl(testDir->url().toString() + name), mimeType));
+    }
+    QCOMPARE(tabWidget->count(), 3);
+    tabWidget->setCurrentIndex(1);
+    QVERIFY(tabWidget->confirmCloseFileTabs());
+    QCOMPARE(tabWidget->currentIndex(), 1);
+
+    KConfig config(QString(), KConfig::SimpleConfig);
+    KConfigGroup group = config.group(QStringLiteral("Tabs"));
+    tabWidget->saveProperties(group);
+    m_mainWindow.reset(new DolphinMainWindow()); // used to crash
+
+    tabWidget = m_mainWindow->findChild<DolphinTabWidget *>("tabWidget");
+    QVERIFY(tabWidget);
+    m_mainWindow->openDirectories({testDir->url()}, false); // like main() does
+    tabWidget->readProperties(group);
+    QCOMPARE(tabWidget->count(), 3);
+    QCOMPARE(tabWidget->currentIndex(), 1);
+    QVERIFY(tabWidget->tabPageAt(1)->fileViewer());
+    QVERIFY(tabWidget->tabPageAt(2)->fileViewer());
 }
 
 void DolphinMainWindowTest::testInlineRename()

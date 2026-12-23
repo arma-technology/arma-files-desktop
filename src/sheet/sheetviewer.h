@@ -63,6 +63,11 @@ public:
     bool save() override;
 
 private:
+    struct Loaded {
+        std::shared_ptr<SheetDocument> document;
+        QString error;
+    };
+
     void setUp(std::shared_ptr<SheetDocument> document);
     void showError(const QString &error);
     QWidget *createToolBar();
@@ -70,14 +75,17 @@ private:
     void updateZoomLabel();
     void editInArmaCad();
     void documentChanged();
+    /** What the document draws changed: pages and page pictures are drawn again. */
+    void redraw();
+    /** Writes a copy next to a file that another program changed meanwhile. */
+    bool saveCopy();
     /** Starts @p tool on the pages; it ends itself through finishTool(). */
     void startTool(std::unique_ptr<SheetTool> tool);
     void finishTool(bool changed);
 
     QUrl m_url;
     std::shared_ptr<SheetDocument> m_document;
-    QFutureWatcher<std::shared_ptr<SheetDocument>> m_loading;
-    QString m_loadError;
+    QFutureWatcher<Loaded> m_loading;
     QLabel *m_status = nullptr;
     KMessageWidget *m_notes = nullptr;
     SheetRenderer *m_renderer = nullptr;
@@ -87,6 +95,7 @@ private:
     SheetSearch *m_search = nullptr;
     SheetMeasure *m_measure = nullptr;
     QPointer<SheetComments> m_comments;
+    QPointer<SheetThumbnails> m_thumbnails;
     std::unique_ptr<SheetTool> m_tool;
     /** A finished tool; deleted later, as it finishes inside its own call. */
     std::unique_ptr<SheetTool> m_finishedTool;

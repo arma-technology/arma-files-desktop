@@ -21,6 +21,8 @@
 #include <KMessageWidget>
 #include <KService>
 
+#include <QDir>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QActionGroup>
 #include <QLabel>
@@ -72,20 +74,20 @@ SheetViewer::SheetViewer(QWidget *parent)
     m_status->setWordWrap(true);
     m_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
     layout->addWidget(m_status, 1);
-    connect(&m_loading, &QFutureWatcher<std::shared_ptr<SheetDocument>>::finished, this, [this]() {
-        std::shared_ptr<SheetDocument> document = m_loading.result();
-        if (document) {
-            setUp(std::move(document));
+    connect(&m_loading, &QFutureWatcher<Loaded>::finished, this, [this]() {
+        // Taken out: the future would keep the document alive.
+        Loaded result = m_loading.future().takeResult();
+        if (result.document) {
+            setUp(std::move(result.document));
         } else {
-            showError(m_loadError);
+            showError(result.error);
         }
     });
 }
 
 SheetViewer::~SheetViewer()
 {
-    // Threads use the document; stop them before anything else goes.
-    m_loading.waitForFinished();
+    // Threads still at work share the document; closing does not wait for them.
     if (m_view) {
         m_view->setTool(nullptr);
     }
@@ -113,16 +115,14 @@ void SheetViewer::openFile(const QUrl &url, const QString &mimeType)
     }
     m_status->setText(SheetDocument::isDrawing(mimeType) ? i18nc("@info", "Reading the drawing…") : i18nc("@info", "Reading the document…"));
     const QString fileName = url.toLocalFile();
-    m_loading.setFuture(QtConcurrent::run([this, fileName, mimeType]() -> std::shared_ptr<SheetDocument> {
-        QString error;
-        std::shared_ptr<SheetDocument> document = SheetDocument::open(fileName, mimeType, &error);
-        if (document && document->pageSizes().isEmpty()) {
-            document.reset();
-            error = i18nc("@info", "The document has no pages.");
+    m_loading.setFuture(QtConcurrent::run([fileName, mimeType]() {
+        Loaded result;
+        result.document = SheetDocument::open(fileName, mimeType, &result.error);
+        if (result.document && result.document->pageSizes().isEmpty()) {
+            result.document.reset();
+            result.error = i18nc("@info", "The document has no pages.");
         }
-        // Read by the main thread only after the future has finished.
-        m_loadError = error;
-        return document;
+        return result;
     }));
 }
 
@@ -152,14 +152,14 @@ void SheetViewer::setUp(std::shared_ptr<SheetDocument> document)
         layout->addWidget(m_notes);
     }
 
-    m_renderer = new SheetRenderer(m_document.get());
+    m_renderer = new SheetRenderer(m_document);
     m_view = new SheetView(m_document.get(), m_renderer, this);
     layout->addWidget(m_view, 1);
     setFocusProxy(m_view);
 
-    m_search = new SheetSearch(m_document.get(), m_view, this);
+    m_search = new SheetSearch(m_document, m_view, this);
     layout->addWidget(m_search);
-    m_measure = new SheetMeasure(m_document.get(), m_view, this);
+    m_measure = new SheetMeasure(m_document, m_view, this);
     layout->addWidget(m_measure);
 
     new QShortcut(QKeySequence::Find, this, m_search, &SheetSearch::open, Qt::WidgetWithChildrenShortcut);
@@ -188,7 +188,7 @@ void SheetViewer::setUp(std::shared_ptr<SheetDocument> document)
     if (!m_document->layers().isEmpty()) {
         layers = new SheetLayers(m_document.get());
         connect(layers, &SheetLayers::layersChanged, this, [this]() {
-            m_view->contentChanged();
+            redraw();
             m_measure->contentChanged();
         });
     }
@@ -196,6 +196,7 @@ void SheetViewer::setUp(std::shared_ptr<SheetDocument> document)
         m_sidePanel = layers;
     } else {
         auto thumbnails = new SheetThumbnails(m_document.get(), m_renderer);
+        m_thumbnails = thumbnails;
         connect(thumbnails, &SheetThumbnails::pageActivated, m_view, &SheetView::goToPage);
         connect(m_view, &SheetView::currentPageChanged, thumbnails, &SheetThumbnails::setCurrentPage);
         // Icons instead of titles keep the panel as narrow as the pictures.
@@ -213,30 +214,44 @@ void SheetViewer::setUp(std::shared_ptr<SheetDocument> document)
             m_comments = new SheetComments(m_document.get(), m_view);
             connect(m_comments, &SheetComments::documentChanged, this, &SheetViewer::documentChanged);
             SheetDocument *document = m_document.get();
-            auto done = [this]() {
-                finishTool(true);
+            auto done = [this](bool changed) {
+                finishTool(changed);
             };
             connect(m_comments, &SheetComments::addNoteRequested, this, [this, document, done]() {
                 startTool(std::make_unique<SheetClickTool>(m_view, QSizeF(20, 20), [this, document](int page, QPointF point) {
                     bool ok = false;
                     const QString text = QInputDialog::getMultiLineText(m_view, i18nc("@title:window", "Note"), i18nc("@label:textbox", "Text of the note:"), QString(), &ok);
-                    if (ok && !text.trimmed().isEmpty()) {
-                        document->addComment(page, point, text.trimmed(), sheetAuthor());
+                    if (!ok || text.trimmed().isEmpty()) {
+                        return false;
                     }
+                    if (!document->addComment(page, point, text.trimmed(), sheetAuthor())) {
+                        KMessageBox::error(m_view, i18nc("@info", "The note could not be added."));
+                        return false;
+                    }
+                    return true;
                 }, done));
             });
             connect(m_comments, &SheetComments::addPhotoRequested, this, [this, document, done](const QString &file) {
                 startTool(std::make_unique<SheetClickTool>(m_view, QSizeF(60, 45), [this, document, file](int page, QPointF point) {
                     bool ok = false;
                     const QString text = QInputDialog::getText(m_view, i18nc("@title:window", "Photo"), i18nc("@label:textbox", "Description (optional):"), QLineEdit::Normal, QString(), &ok);
-                    if (ok && !document->addPhoto(page, point, file, text.trimmed(), sheetAuthor())) {
-                        KMessageBox::error(m_view, i18nc("@info", "The picture could not be added."));
+                    if (!ok) {
+                        return false;
                     }
+                    if (!document->addPhoto(page, point, file, text.trimmed(), sheetAuthor())) {
+                        KMessageBox::error(m_view, i18nc("@info", "The picture could not be added."));
+                        return false;
+                    }
+                    return true;
                 }, done));
             });
             connect(m_comments, &SheetComments::moveRequested, this, [this, document, done](int id) {
-                startTool(std::make_unique<SheetClickTool>(m_view, QSizeF(20, 20), [document, id](int page, QPointF point) {
-                    document->moveComment(id, page, point);
+                startTool(std::make_unique<SheetClickTool>(m_view, QSizeF(20, 20), [this, document, id](int page, QPointF point) {
+                    if (!document->moveComment(id, page, point)) {
+                        KMessageBox::error(m_view, i18nc("@info", "The comment could not be moved."));
+                        return false;
+                    }
+                    return true;
                 }, done));
             });
             connect(m_comments, &SheetComments::addRectangleRequested, this, [this, document]() {
@@ -327,7 +342,7 @@ QWidget *SheetViewer::createToolBar()
             group->addAction(action);
             connect(action, &QAction::triggered, this, [this, i]() {
                 m_document->setBackgroundMode(i);
-                m_view->contentChanged();
+                redraw();
             });
         }
         background->setMenu(menu);
@@ -360,6 +375,9 @@ bool SheetViewer::hasUnsavedChanges() const
 
 bool SheetViewer::save()
 {
+    if (m_document->changedOnDisk()) {
+        return saveCopy();
+    }
     QString error;
     if (!m_document->save(&error)) {
         KMessageBox::error(this, i18nc("@info", "The file could not be saved: %1", error));
@@ -369,9 +387,46 @@ bool SheetViewer::save()
     return true;
 }
 
-void SheetViewer::documentChanged()
+bool SheetViewer::saveCopy()
+{
+    // The other version is not overwritten: somebody's work is in it.
+    const QFileInfo file(m_url.toLocalFile());
+    QString path;
+    for (int number = 1; path.isEmpty() || QFileInfo::exists(path); ++number) {
+        const QString suffix = number == 1 ? QString() : QLatin1Char(' ') + QString::number(number);
+        path = file.dir().filePath(i18nc("@item file name of a copy: original name, number", "%1 (comments%2).pdf", file.completeBaseName(), suffix));
+    }
+    if (KMessageBox::warningContinueCancel(this,
+                                           xi18nc("@info",
+                                                  "<filename>%1</filename> was changed by another program after it was opened here, so it is not overwritten.<nl/>"
+                                                  "Save your version with the comments as <filename>%2</filename>?",
+                                                  file.fileName(),
+                                                  QFileInfo(path).fileName()),
+                                           i18nc("@title:window", "The File Has Changed"),
+                                           KStandardGuiItem::save())
+        != KMessageBox::Continue) {
+        return false;
+    }
+    QString error;
+    if (!m_document->save(&error, path)) {
+        KMessageBox::error(this, i18nc("@info", "The file could not be saved: %1", error));
+        return false;
+    }
+    m_unsaved->animatedHide();
+    return true;
+}
+
+void SheetViewer::redraw()
 {
     m_view->contentChanged();
+    if (m_thumbnails) {
+        m_thumbnails->contentChanged();
+    }
+}
+
+void SheetViewer::documentChanged()
+{
+    redraw();
     if (m_comments) {
         m_comments->refresh();
     }

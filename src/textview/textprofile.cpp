@@ -242,6 +242,65 @@ QString TextReader::decode(const QByteArray &bytes, QString *encoding)
     return QString::fromUtf8(bytes);
 }
 
+void TextReader::dropCutCharacter(QByteArray *bytes)
+{
+    // The lead byte of the last character says how long it should be.
+    for (qsizetype back = 1; back <= 4 && back <= bytes->size(); ++back) {
+        const uchar byte = uchar(bytes->at(bytes->size() - back));
+        if ((byte & 0xC0) == 0x80) {
+            continue;
+        }
+        const int length = (byte & 0xE0) == 0xC0 ? 2 : (byte & 0xF0) == 0xE0 ? 3 : (byte & 0xF8) == 0xF0 ? 4 : 1;
+        if (length > back) {
+            bytes->chop(back);
+        }
+        return;
+    }
+}
+
+bool TextReader::detectEncoding(const QString &fileName, QString *encoding, QString *error)
+{
+    constexpr qint64 pieceSize = 1024 * 1024;
+    QFile file(fileName);
+    if (!file.open(QIODevice::ReadOnly)) {
+        *error = i18nc("@info", "The file cannot be read.");
+        return false;
+    }
+    QByteArray bytes = file.read(pieceSize);
+    if (looksBinary(bytes)) {
+        *error = i18nc("@info", "The file is not text.");
+        return false;
+    }
+    if (bytes.startsWith("\xEF\xBB\xBF") || bytes.startsWith("\xFF\xFE") || bytes.startsWith("\xFE\xFF")) {
+        decode(bytes.left(4), encoding);
+        return true;
+    }
+    QStringDecoder cp1250("windows-1250");
+    bool utf8 = true;
+    bool windows = cp1250.isValid();
+    QByteArray piece = bytes;
+    while (!piece.isEmpty() && (utf8 || windows)) {
+        bytes = file.read(pieceSize);
+        if (utf8) {
+            // A character cut at the border goes with the next piece.
+            QByteArray whole = piece;
+            if (!bytes.isEmpty()) {
+                dropCutCharacter(&whole);
+                bytes.prepend(piece.mid(whole.size()));
+            }
+            utf8 = whole.isValidUtf8();
+            piece = whole;
+        }
+        if (windows) {
+            [[maybe_unused]] const QString text = cp1250.decode(piece);
+            windows = !cp1250.hasError();
+        }
+        piece = bytes;
+    }
+    *encoding = !utf8 && windows ? QStringLiteral("Windows-1250") : QStringLiteral("UTF-8");
+    return true;
+}
+
 bool TextReader::readFile(const QString &fileName, TextDocument *document, QString *error, qint64 limit)
 {
     QFile file(fileName);
@@ -251,13 +310,16 @@ bool TextReader::readFile(const QString &fileName, TextDocument *document, QStri
     }
     // Decoded as a whole, not in pieces: a multi-byte character cut at a piece
     // border would fall apart into two replacement characters.
-    const QByteArray bytes = file.read(limit);
+    QByteArray bytes = file.read(limit);
     if (looksBinary(bytes)) {
         *error = i18nc("@info", "The file is not text.");
         return false;
     }
     document->totalBytes = file.size();
     document->truncated = document->totalBytes > limit;
+    if (document->truncated) {
+        dropCutCharacter(&bytes);
+    }
     document->text = decode(bytes, &document->encoding);
     if (document->truncated) {
         // Ends at the last full line, without half a line.
