@@ -10,6 +10,8 @@
 #include "sheet/sheetview.h"
 #include "sheet/sheettools.h"
 #include "sheet/sheetviewer.h"
+#include "sheet/sheetthumbnails.h"
+#include "sheet/wrappedlist.h"
 #include "textview/textprofile.h"
 #include "textview/workbook.h"
 
@@ -22,6 +24,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QInputDialog>
+#include <QListWidget>
 #include <QRadioButton>
 #include <QScrollBar>
 #include <QSignalSpy>
@@ -63,6 +66,16 @@ public:
 private:
     int m_pages;
     int m_delay;
+};
+
+class LabelledDocument : public PaperDocument
+{
+public:
+    using PaperDocument::PaperDocument;
+    QString pageLabel(int page) const override
+    {
+        return page == 1 ? QStringLiteral("E-101_LIGHTING_PLAN_GROUND-FLOOR_REVISION_12") : QString::number(page + 1);
+    }
 };
 
 /** A PDF with empty A4 pages. */
@@ -116,6 +129,8 @@ private Q_SLOTS:
     void testCutCharacter();
     void testEncodingOfWholeFile();
     void testWorkbookRowsAndColumns();
+    void testLongNamesWrapInPanel();
+    void testLongPageLabelsWrap();
 
     void testImagesOfAllViewsWithinLimit();
     void testHiddenViewReleasesImages();
@@ -578,6 +593,57 @@ void DocumentViewerTest::testMeasurementWithoutScaleStays()
     toFile->click();
     QVERIFY(viewer.hasUnsavedChanges());
     QVERIFY(!m_unexpected);
+}
+
+void DocumentViewerTest::testLongNamesWrapInPanel()
+{
+    QListWidget list;
+    WrappedListDelegate::enable(&list);
+    new QListWidgetItem(QStringLiteral("Short"), &list);
+    new QListWidgetItem(QStringLiteral("A long title of a chapter that does not fit in a single line"), &list);
+    auto layer = new QListWidgetItem(QStringLiteral("E_LIGHTING_GROUND-FLOOR_EMERGENCY_LUMINAIRES"), &list);
+    layer->setCheckState(Qt::Checked);
+    new QListWidgetItem(QString(60, QLatin1Char('W')), &list);
+    auto nested = new QListWidgetItem(QStringLiteral("A long title of a chapter that does not fit in a single line"), &list);
+    nested->setData(WrappedListDelegate::LevelRole, 3);
+    list.resize(160, 600);
+    list.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&list));
+    if (const QString shots = qEnvironmentVariable("DOLPHIN_TEST_SHOTS"); !shots.isEmpty()) {
+        list.grab().save(shots + QStringLiteral("/wrapped.png"));
+    }
+    auto height = [&list](int row) {
+        return list.visualItemRect(list.item(row)).height();
+    };
+    const int line = list.fontMetrics().height();
+    for (int row = 1; row < list.count(); ++row) {
+        QVERIFY2(height(row) >= height(0) + line, qPrintable(QString::number(row)));
+        QVERIFY(list.visualItemRect(list.item(row)).right() <= list.viewport()->width());
+    }
+    QVERIFY(height(4) > height(1)); // less room because of the indent
+    QCOMPARE(layer->text(), QStringLiteral("E_LIGHTING_GROUND-FLOOR_EMERGENCY_LUMINAIRES"));
+
+    // A wider panel: one line is enough again.
+    list.resize(1200, 600);
+    QTRY_COMPARE(height(1), height(0));
+    QTRY_COMPARE(height(2), height(0));
+}
+
+void DocumentViewerTest::testLongPageLabelsWrap()
+{
+    auto document = std::make_shared<LabelledDocument>(3);
+    SheetRenderer renderer(document);
+    SheetThumbnails thumbnails(document.get(), &renderer);
+    thumbnails.resize(160, 600);
+    thumbnails.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&thumbnails));
+    QTest::qWait(300);
+    if (const QString shots = qEnvironmentVariable("DOLPHIN_TEST_SHOTS"); !shots.isEmpty()) {
+        thumbnails.grab().save(shots + QStringLiteral("/labels.png"));
+    }
+    const int narrow = thumbnails.item(1)->sizeHint().height();
+    thumbnails.resize(1000, 600);
+    QTRY_VERIFY(thumbnails.item(1)->sizeHint().height() < narrow);
 }
 
 QTEST_MAIN(DocumentViewerTest)

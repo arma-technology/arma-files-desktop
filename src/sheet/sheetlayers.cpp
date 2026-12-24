@@ -6,6 +6,7 @@
 
 #include "sheetlayers.h"
 #include "touchscroll.h"
+#include "wrappedlist.h"
 
 #include "sheetdocument.h"
 
@@ -66,7 +67,7 @@ SheetLayers::SheetLayers(SheetDocument *document, QWidget *parent)
 
     m_list->setFrameShape(QFrame::NoFrame);
     TouchScroll::enable(m_list);
-    m_list->setUniformItemSizes(true);
+    WrappedListDelegate::enable(m_list);
     layout->addWidget(m_list, 1);
 
     fill();

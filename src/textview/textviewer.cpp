@@ -6,6 +6,7 @@
 
 #include "textviewer.h"
 #include "sheet/touchscroll.h"
+#include "sheet/wrappedlist.h"
 
 #include <KActionCollection>
 #include <KLocalizedString>
@@ -488,7 +489,7 @@ void TextViewer::showOutline(const QList<OutlineEntry> &outline)
         m_outlineList = new QListWidget(m_sidePanel);
         m_outlineList->setFrameShape(QFrame::NoFrame);
         TouchScroll::enable(m_outlineList);
-        m_outlineList->setTextElideMode(Qt::ElideRight);
+        WrappedListDelegate::enable(m_outlineList);
         connect(m_outlineList, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) {
             goToEntry(m_outlineList->row(item));
         });
@@ -505,7 +506,8 @@ void TextViewer::showOutline(const QList<OutlineEntry> &outline)
     const int row = m_outlineList->currentRow();
     m_outlineList->clear();
     for (const OutlineEntry &entry : std::as_const(m_outline)) {
-        auto item = new QListWidgetItem(QString(2 * (entry.level - 1), QLatin1Char(' ')) + entry.title, m_outlineList);
+        auto item = new QListWidgetItem(entry.title, m_outlineList);
+        item->setData(WrappedListDelegate::LevelRole, entry.level - 1);
         item->setToolTip(i18nc("@info:tooltip", "%1 — line %2", entry.title, entry.line + 1));
         if (entry.level == 1 && m_profile.kind == TextProfile::Kind::Markdown) {
             QFont bold = item->font();

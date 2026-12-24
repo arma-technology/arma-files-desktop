@@ -6,6 +6,7 @@
 
 #include "sheetthumbnails.h"
 #include "touchscroll.h"
+#include "wrappedlist.h"
 
 #include "sheetdocument.h"
 #include "sheetrenderer.h"
@@ -35,6 +36,8 @@ SheetThumbnails::SheetThumbnails(SheetDocument *document, SheetRenderer *rendere
     setIconSize(QSize(PictureBox, PictureBox));
     setSpacing(6);
     setUniformItemSizes(true);
+    setWordWrap(true);
+    setTextElideMode(Qt::ElideNone);
     setFrameShape(QFrame::NoFrame);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setSelectionMode(QAbstractItemView::SingleSelection);
@@ -88,8 +91,19 @@ void SheetThumbnails::resizeEvent(QResizeEvent *event)
 {
     QListWidget::resizeEvent(event);
     // Items as wide as the panel, so the pictures stand in the middle.
-    const QSize itemSize(std::max(viewport()->width() - 2 * spacing(), PictureBox), PictureBox + fontMetrics().height() + 2 * spacing());
-    if (count() > 0 && item(0)->sizeHint() != itemSize) {
+    const int itemWidth = std::max(viewport()->width() - 2 * spacing(), PictureBox);
+    if (count() > 0 && item(0)->sizeHint().width() != itemWidth) {
+        // Long labels go on in the next line; all items are as high as the highest.
+        const int textWidth = itemWidth - 2 * (style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, this) + 1);
+        int textHeight = fontMetrics().height();
+        for (int page = 0; page < count(); ++page) {
+            const QString label = WrappedListDelegate::breakable(m_document->pageLabel(page), fontMetrics(), textWidth);
+            item(page)->setText(label);
+            if (fontMetrics().horizontalAdvance(label) > textWidth) {
+                textHeight = std::max(textHeight, fontMetrics().boundingRect(QRect(0, 0, textWidth, 10000), Qt::TextWordWrap, label).height());
+            }
+        }
+        const QSize itemSize(itemWidth, PictureBox + textHeight + 2 * spacing());
         for (int page = 0; page < count(); ++page) {
             item(page)->setSizeHint(itemSize);
         }

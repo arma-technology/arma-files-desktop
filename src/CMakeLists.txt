@@ -313,6 +313,7 @@ target_sources(dolphinstatic PRIVATE
     sheet/pdfsheetdocument.cpp
     sheet/sheettools.cpp
     sheet/touchscroll.cpp
+    sheet/wrappedlist.cpp
     sheet/snap.cpp
     sheet/sheetcomments.cpp
     sheet/sheetlayers.cpp
