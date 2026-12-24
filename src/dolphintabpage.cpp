@@ -402,7 +402,13 @@ bool DolphinTabPage::openFileViewer(const QUrl &url, const QString &mimeType)
         // Navigating the hidden folder view (e.g. with the location bar)
         // means the user wants to browse again.
         connect(m_primaryViewContainer->view(), &DolphinView::urlChanged, m_fileViewer, [this](const QUrl &folderUrl) {
-            if (m_fileViewer && folderUrl.adjusted(QUrl::StripTrailingSlash) != m_fileViewer->url().adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash)) {
+            if (!m_fileViewer) {
+                return;
+            }
+            // Not operator==: archives redirect zip:///a.zip to zip:/a.zip, which are different to QUrl.
+            const QUrl shown = folderUrl.adjusted(QUrl::StripTrailingSlash);
+            const QUrl expected = m_fileViewer->url().adjusted(QUrl::RemoveFilename | QUrl::StripTrailingSlash);
+            if (shown.scheme() != expected.scheme() || shown.authority() != expected.authority() || shown.path() != expected.path()) {
                 closeFileViewer();
             }
         });

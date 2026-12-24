@@ -6,6 +6,7 @@
 
 #include "dolphinmainwindow.h"
 #include "dolphin_generalsettings.h"
+#include "dolphinfileviewer.h"
 #include "dolphinnewfilemenu.h"
 #include "dolphintabpage.h"
 #include "dolphintabwidget.h"
@@ -25,15 +26,23 @@
 #include <KConfigGroup>
 #include <KConfigGui>
 #include <KFileItem>
+#include <KProtocolInfo>
+#include <KZip>
 
 #include <QAccessible>
 #include <QApplication>
+#include <QDockWidget>
 #include <QDomDocument>
 #include <QFileSystemWatcher>
 #include <QKeySequence>
+#include <QMimeDatabase>
+#include <QMap>
+#include <QPainter>
+#include <QPdfWriter>
 #include <QScopedPointer>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <set>
@@ -67,6 +76,8 @@ private Q_SLOTS:
     void testAccessibilityTree();
     void testAutoSaveSession();
     void testFileTabsSessionAndExit();
+    void testFilePanelResize_data();
+    void testFilePanelResize();
     void testInlineRename();
     void testThumbnailAfterRename();
     void testViewModeAfterDynamicView();
@@ -1010,6 +1021,98 @@ void DolphinMainWindowTest::testFileTabsSessionAndExit()
     QCOMPARE(tabWidget->currentIndex(), 1);
     QVERIFY(tabWidget->tabPageAt(1)->fileViewer());
     QVERIFY(tabWidget->tabPageAt(2)->fileViewer());
+}
+
+void DolphinMainWindowTest::testFilePanelResize_data()
+{
+    QTest::addColumn<QUrl>("url");
+    QTest::addColumn<int>("windowWidth");
+
+    static QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString longName = dir.filePath(QStringLiteral("a drawing with a name that is much longer than the room above the page rev 12"));
+    {
+        QPdfWriter pdf(longName + QStringLiteral(".pdf"));
+        QPainter painter(&pdf);
+        painter.drawLine(0, 0, 1000, 1000);
+    }
+    const QMap<QString, QByteArray> texts{
+        {QStringLiteral(".md"), "# One\n\ntext\n\n## Two\n"},
+        {QStringLiteral(".cpp"), "class One\n{\n};\n\nvoid two()\n{\n}\n"},
+        {QStringLiteral(".txt"), "text\n"},
+        {QStringLiteral(".csv"), "a;b\n1;2\n"},
+        {QStringLiteral(".dxf"), "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nWalls\n10\n0\n20\n0\n11\n100\n21\n100\n0\nENDSEC\n0\nEOF\n"},
+    };
+    QList<QUrl> urls{QUrl::fromLocalFile(longName + QStringLiteral(".pdf"))};
+    for (auto it = texts.cbegin(); it != texts.cend(); ++it) {
+        QFile file(longName + it.key());
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(it.value()) > 0);
+        urls << QUrl::fromLocalFile(file.fileName());
+    }
+    if (KProtocolInfo::isKnownProtocol(QStringLiteral("zip"))) { // of kio-extras
+        // From inside an archive, with a URL that KIO writes in another way.
+        KZip zip(dir.filePath(QStringLiteral("files.zip")));
+        QVERIFY(zip.open(QIODevice::WriteOnly) && zip.writeFile(QStringLiteral("inside.md"), "# One\n\n## Two\n") && zip.close());
+        urls << QUrl(QStringLiteral("zip://") + zip.fileName() + QStringLiteral("/inside.md"));
+    }
+    // More files to try, separated by spaces.
+    const QStringList more = qEnvironmentVariable("DOLPHIN_TEST_FILES").split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (const QString &url : more) {
+        urls << QUrl(url);
+    }
+    for (int width : {1300, 900}) {
+        for (const QUrl &url : std::as_const(urls)) {
+            QTest::addRow("%s %s %d", qPrintable(url.scheme()), qPrintable(url.fileName().right(12)), width) << url << width;
+        }
+    }
+}
+
+/** The panel beside a file can be made wider, also with a finger, and keeps the width. */
+void DolphinMainWindowTest::testFilePanelResize()
+{
+    QFETCH(QUrl, url);
+    QFETCH(int, windowWidth);
+    KSharedConfig::openStateConfig()->deleteGroup(QStringLiteral("FileTabs"));
+
+    m_mainWindow->openDirectories({QUrl::fromLocalFile(QDir::tempPath())}, false);
+    m_mainWindow->resize(windowWidth, 700);
+    m_mainWindow->show();
+    QVERIFY(QTest::qWaitForWindowExposed(m_mainWindow.data()));
+    auto tabWidget = m_mainWindow->findChild<DolphinTabWidget *>("tabWidget");
+    auto dock = m_mainWindow->findChild<QDockWidget *>("placesDock");
+    QVERIFY(tabWidget && dock);
+    const QWidget *places = dock->widget();
+    m_mainWindow->resizeDocks({dock}, {180}, Qt::Horizontal);
+    QVERIFY(tabWidget->openFileTab(url, QMimeDatabase().mimeTypeForFile(url.fileName(), QMimeDatabase::MatchExtension).name()));
+    QTest::qWait(qEnvironmentVariableIntValue("DOLPHIN_TEST_WAIT") + 1500); // loading and the animation of the width
+    QVERIFY(m_mainWindow->findChild<DolphinFileViewer *>());
+    if (const QString shots = qEnvironmentVariable("DOLPHIN_TEST_SHOTS"); !shots.isEmpty()) {
+        m_mainWindow->grab().save(QStringLiteral("%1/%2-%3-%4.png").arg(shots, url.scheme(), url.fileName().right(9)).arg(windowWidth));
+    }
+
+    const QString kind = dock->widget() == places ? QStringLiteral("places") : dock->widget()->objectName();
+    QVERIFY(!kind.isEmpty());
+    const int before = dock->width();
+    const QPoint edge(dock->geometry().right() + 3, 400);
+    QVERIFY(m_mainWindow->isSeparator(edge));
+    // No moving over the edge first: that is how a finger does it.
+    QTest::mousePress(m_mainWindow.data(), Qt::LeftButton, {}, edge);
+    for (int step = 10; step <= 80; step += 10) {
+        QTest::mouseMove(m_mainWindow.data(), edge + QPoint(step, 0));
+        QTest::qWait(10);
+    }
+    QTest::mouseRelease(m_mainWindow.data(), Qt::LeftButton, {}, edge + QPoint(80, 0));
+    QTest::qWait(100);
+    qInfo().noquote() << "panel" << kind << before << "->" << dock->width() << "window" << m_mainWindow->width() << "smallest" << m_mainWindow->minimumSizeHint().width();
+    QCOMPARE(dock->width(), before + 80);
+
+    // The folder tab and back.
+    tabWidget->setCurrentIndex(0);
+    QTest::qWait(400);
+    tabWidget->setCurrentIndex(1);
+    QTest::qWait(400);
+    QCOMPARE(dock->width(), before + 80);
+    KSharedConfig::openStateConfig()->deleteGroup(QStringLiteral("FileTabs"));
 }
 
 void DolphinMainWindowTest::testInlineRename()

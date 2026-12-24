@@ -186,7 +186,10 @@ TextViewer::TextViewer(QWidget *parent)
     });
 
     connect(&m_outlining, &QFutureWatcher<QList<OutlineEntry>>::finished, this, [this]() {
-        showOutline(m_outlining.result());
+        // No result: the reading was called off for a text that got short.
+        if (m_outlining.future().resultCount() > 0) {
+            showOutline(m_outlining.result());
+        }
     });
     connect(&m_detecting, &QFutureWatcher<Detected>::finished, this, [this]() {
         const Detected detected = m_detecting.result();
@@ -392,6 +395,7 @@ QWidget *TextViewer::createToolBar()
     layout->setContentsMargins(0, 0, 0, 0);
 
     m_info = new QLabel(bar);
+    m_info->setObjectName(QStringLiteral("FileInfoLabel"));
     m_info->setToolTip(i18nc("@info:tooltip", "Kind of file, number of lines and the encoding the text was read in"));
     layout->addWidget(m_info);
 
@@ -471,6 +475,7 @@ void TextViewer::showOutline(const QList<OutlineEntry> &outline)
         // Created once; it stays (maybe empty) while the text is edited, so the
         // window does not switch panels under the user's hands.
         m_sidePanel = new QWidget;
+        m_sidePanel->setObjectName(QStringLiteral("OutlinePanel"));
         auto layout = new QVBoxLayout(m_sidePanel);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(0);

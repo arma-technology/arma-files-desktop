@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 
+class KSqueezedTextLabel;
 class QAction;
 class KJob;
 class QHBoxLayout;
@@ -94,8 +95,12 @@ Q_SIGNALS:
 
 protected:
     void showEvent(QShowEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
+    /** Shows the texts of the buttons above the file only if there is room for them. */
+    void updateHeader();
+
     /** Copies a file that is not local, then shows the copy. */
     void openCopy(const QUrl &url, const QString &mimeType);
 
@@ -110,7 +115,7 @@ private:
     QPointer<ContentViewer> m_viewer;
     QPointer<QWidget> m_viewerToolBar;
     QHBoxLayout *m_headerLayout;
-    QLabel *m_titleLabel;
+    KSqueezedTextLabel *m_titleLabel;
     QToolButton *m_externalButton;
 };
 

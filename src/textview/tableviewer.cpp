@@ -242,6 +242,7 @@ void TableViewer::setUp(Workbook book)
     auto layout = new QHBoxLayout(m_toolBar);
     layout->setContentsMargins(0, 0, 0, 0);
     auto info = new QLabel(m_toolBar);
+    info->setObjectName(QStringLiteral("FileInfoLabel"));
     QString details = i18ncp("@label", "%1 sheet", "%1 sheets", m_book.sheets.size());
     if (m_book.truncated) {
         details += QStringLiteral(" · ") + i18nc("@label", "only the beginning");

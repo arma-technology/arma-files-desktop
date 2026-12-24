@@ -194,6 +194,7 @@ void SheetViewer::setUp(std::shared_ptr<SheetDocument> document)
     }
     if (drawing && layers) {
         m_sidePanel = layers;
+        m_sidePanel->setObjectName(QStringLiteral("LayersPanel"));
     } else {
         auto thumbnails = new SheetThumbnails(m_document.get(), m_renderer);
         m_thumbnails = thumbnails;
@@ -262,6 +263,7 @@ void SheetViewer::setUp(std::shared_ptr<SheetDocument> document)
             addTab(m_comments, QStringLiteral("note"), i18nc("@title:tab", "Comments"));
         }
         m_sidePanel = tabs;
+        m_sidePanel->setObjectName(QStringLiteral("PagesPanel"));
     }
     connect(m_view, &SheetView::currentPageChanged, this, &SheetViewer::updatePageLabel);
     connect(m_view, &SheetView::zoomChanged, this, &SheetViewer::updateZoomLabel);

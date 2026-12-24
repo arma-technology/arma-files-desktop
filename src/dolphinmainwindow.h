@@ -272,6 +272,7 @@ Q_SIGNALS:
 protected:
     /** @see QObject::event() */
     bool event(QEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
     /** @see QWidget::showEvent() */
     void showEvent(QShowEvent *event) override;
@@ -638,6 +639,8 @@ private Q_SLOTS:
      * places, or brings the places back if @p panel is nullptr.
      */
     void showFileSidePanel(QWidget *panel);
+    /** Remembers the width the user gave to the panel of a file. */
+    void saveFilePanelWidth();
     /** Switches off folder actions and those with the shortcuts of @p viewer. */
     void lockFolderActions(DolphinFileViewer *viewer);
     void animateDockWidth(QDockWidget *dock, int width);
@@ -815,6 +818,8 @@ private:
     QPointer<QVariantAnimation> m_sidePanelAnimation;
     /** Width of "Places" while the narrower page panel is shown, else 0. */
     int m_placesWidth = 0;
+    /** The user is dragging the edge of a panel. */
+    bool m_separatorDragged = false;
     DolphinActionLock *m_fileViewerActionLock;
     DolphinViewContainer *m_activeViewContainer;
 

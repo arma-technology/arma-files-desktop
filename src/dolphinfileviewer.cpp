@@ -23,6 +23,7 @@
 #include <KMessageBox>
 #include <KParts/PartLoader>
 #include <KParts/ReadOnlyPart>
+#include <KSqueezedTextLabel>
 
 #include <QAction>
 #include <QApplication>
@@ -63,7 +64,7 @@ QList<KPluginMetaData> partsFor(const QString &mimeType)
 
 DolphinFileViewer::DolphinFileViewer(QWidget *parent)
     : QWidget(parent)
-    , m_titleLabel(new QLabel(this))
+    , m_titleLabel(new KSqueezedTextLabel(this))
     , m_externalButton(new QToolButton(this))
 {
     auto layout = new QVBoxLayout(this);
@@ -80,6 +81,8 @@ DolphinFileViewer::DolphinFileViewer(QWidget *parent)
     folderButton->setAutoRaise(true);
     connect(folderButton, &QToolButton::clicked, this, &DolphinFileViewer::showFolderRequested);
 
+    // A long name must not keep the panels beside the file from growing.
+    m_titleLabel->setTextElideMode(Qt::ElideMiddle);
     m_titleLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
     m_externalButton->setAutoRaise(true);
@@ -174,6 +177,7 @@ bool DolphinFileViewer::openFile(const QUrl &url, const QString &mimeType)
         m_externalButton->setText(i18nc("@action:button", "Open With…"));
         m_externalButton->setIcon(QIcon::fromTheme(QStringLiteral("document-open")));
     }
+    m_externalButton->setToolTip(m_externalButton->text()); // in a narrow window only the icon is shown
 
     // The text editor reads through KIO itself; the others read a local file,
     // so a file from inside an archive or from the network is copied first.
@@ -196,6 +200,7 @@ bool DolphinFileViewer::openFile(const QUrl &url, const QString &mimeType)
             m_viewerToolBar = m_viewer->toolBar();
             if (m_viewerToolBar) {
                 m_headerLayout->insertWidget(m_headerLayout->indexOf(m_externalButton), m_viewerToolBar);
+                updateHeader();
             }
             if (hasFocus() || isAncestorOf(QApplication::focusWidget())) {
                 m_viewer->setFocus();
@@ -250,6 +255,51 @@ void DolphinFileViewer::showEvent(QShowEvent *event)
             open();
         }
     });
+}
+
+void DolphinFileViewer::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    updateHeader();
+}
+
+void DolphinFileViewer::updateHeader()
+{
+    QWidget *header = m_headerLayout->parentWidget();
+    // Buttons that have an icon and a text; those with an icon alone stay.
+    static const char hasText[] = "armaHasText";
+    QList<QToolButton *> buttons;
+    const auto all = header->findChildren<QToolButton *>();
+    for (QToolButton *button : all) {
+        if (button->toolButtonStyle() == Qt::ToolButtonTextBesideIcon && !button->icon().isNull()) {
+            button->setProperty(hasText, true);
+        }
+        if (button->property(hasText).toBool()) {
+            buttons.append(button);
+        }
+    }
+    // What kind of file it is: nice to know, but the first thing to go.
+    auto info = header->findChild<QLabel *>(QStringLiteral("FileInfoLabel"));
+    auto minimumWidth = [this, info, &buttons](Qt::ToolButtonStyle style, bool withInfo) {
+        for (QToolButton *button : std::as_const(buttons)) {
+            button->setToolButtonStyle(style);
+        }
+        if (info) {
+            info->setVisible(withInfo);
+        }
+        if (m_viewerToolBar && m_viewerToolBar->layout()) {
+            m_viewerToolBar->layout()->invalidate();
+        }
+        m_headerLayout->invalidate();
+        return m_headerLayout->minimumSize().width();
+    };
+    const int compact = minimumWidth(Qt::ToolButtonIconOnly, false);
+    if (minimumWidth(Qt::ToolButtonTextBesideIcon, true) > width() && minimumWidth(Qt::ToolButtonIconOnly, true) > width()) {
+        minimumWidth(Qt::ToolButtonIconOnly, false);
+    }
+    if (header->minimumWidth() != compact) {
+        header->setMinimumWidth(compact);
+    }
 }
 
 void DolphinFileViewer::openCopy(const QUrl &url, const QString &mimeType)

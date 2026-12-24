@@ -173,6 +173,7 @@ DolphinMainWindow::DolphinMainWindow()
     }
 
     setAcceptDrops(true);
+    qApp->installEventFilter(this); // see eventFilter()
 
     auto *navigatorsWidgetAction = new DolphinNavigatorsWidgetAction(this);
     actionCollection()->addAction(QStringLiteral("url_navigators"), navigatorsWidgetAction);
@@ -630,6 +631,25 @@ bool DolphinMainWindow::event(QEvent *event)
     }
 
     return KXmlGuiWindow::event(event);
+}
+
+bool DolphinMainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == this && event->type() == QEvent::MouseButtonPress) {
+        const auto mouseEvent = static_cast<QMouseEvent *>(event);
+        m_separatorDragged = mouseEvent->button() == Qt::LeftButton && isSeparator(mouseEvent->position().toPoint());
+        if (m_separatorDragged) {
+            // Styles let the window be moved by its empty areas and recognise the
+            // edge of a panel by the cursor only. A finger presses without moving
+            // over the edge first, so the cursor has to be set before the style looks.
+            QHoverEvent hover(QEvent::HoverMove, mouseEvent->position(), mouseEvent->globalPosition(), mouseEvent->position());
+            QCoreApplication::sendEvent(this, &hover);
+        }
+    } else if (watched == this && event->type() == QEvent::MouseButtonRelease && m_separatorDragged) {
+        m_separatorDragged = false;
+        QTimer::singleShot(0, this, &DolphinMainWindow::saveFilePanelWidth);
+    }
+    return KXmlGuiWindow::eventFilter(watched, event);
 }
 
 void DolphinMainWindow::showEvent(QShowEvent *event)
@@ -2981,7 +3001,19 @@ void DolphinMainWindow::showFileSidePanel(QWidget *panel)
     placesDock->setWindowTitle(i18nc("@title:window", "Pages"));
     panel->show();
     // Page pictures need less room than "Places": the document gets the rest.
-    animateDockWidth(placesDock, panel->sizeHint().width());
+    // The width chosen by the user goes first.
+    const KConfigGroup group = KSharedConfig::openStateConfig()->group(QStringLiteral("FileTabs"));
+    animateDockWidth(placesDock, group.readEntry(panel->objectName() + QStringLiteral("Width"), panel->sizeHint().width()));
+}
+
+void DolphinMainWindow::saveFilePanelWidth()
+{
+    auto placesDock = findChild<DolphinDockWidget *>(QStringLiteral("placesDock"));
+    if (!placesDock || m_placesWidth <= 0 || placesDock->widget() == m_placesPanel) {
+        return;
+    }
+    KConfigGroup group = KSharedConfig::openStateConfig()->group(QStringLiteral("FileTabs"));
+    group.writeEntry(placesDock->widget()->objectName() + QStringLiteral("Width"), placesDock->width());
 }
 
 int DolphinMainWindow::restorePlacesWidth()
